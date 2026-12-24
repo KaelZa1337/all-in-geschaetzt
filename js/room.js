@@ -1,7 +1,7 @@
 // Der Raum auf dem Gerät des Hosts: Mitglieder, Ablauf, Zeit, Speichern.
 // Kennt weder PeerJS noch DOM. Verbindungen sind Objekte mit send(obj) und close().
-import * as E from './engine.js?v=3';
-import { revealPlan } from './timing.js?v=3';
+import * as E from './engine.js?v=4';
+import { revealPlan } from './timing.js?v=4';
 
 export const MAX_PLAYERS = 10;
 export const AVATARS = ['🦊', '🐙', '🦁', '🐼', '🦉', '🐸', '🦄', '🐯', '🐧', '🦈', '🐨', '🦖', '🐝', '🦩', '🐺', '🤖', '👽', '🤠', '👑', '🎩'];

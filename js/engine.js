@@ -336,6 +336,10 @@ function settleVoid(g) {
 
 function finish(g, result) {
   result.pot = potOf(g);
+  // Nach der Runde liegen alle Schätzungen offen, auch die der Spieler, die gepasst haben.
+  const shown = g.players.filter((p) => p.inHand && p.guess !== null);
+  result.all = Object.fromEntries(shown.map((p) => [p.id, p.guess]));
+  result.allDev = Object.fromEntries(shown.map((p) => [p.id, deviation(p.guess, g.question.answer)]));
   for (const p of g.players) {
     p.chips += (result.won[p.id] || 0) + (result.refunds[p.id] || 0);
     if (result.won[p.id]) {

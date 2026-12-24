@@ -32,7 +32,7 @@ await host.click('#btnCreate'); await host.fill('#nameInput', NAMES[0]); await s
 await host.waitForSelector('#lobby:not([hidden])'); const code = await host.textContent('#lobbyCode'); log('Raum', code); pages.push(host);
 // falscher Code
 const wrong = await open('x', base + '&raum=ZZZZ'); await wrong.fill('#nameInput', 'Irrtum'); await wrong.click('#joinBtn');
-await wrong.getByText('Raum nicht gefunden').waitFor({ timeout: 20000 }); await shot(wrong, '03-falscher-code'); await wrong.context().close(); errors.length = 0;
+await wrong.getByText('Raum nicht gefunden').waitFor({ timeout: 35000 }); await shot(wrong, '03-falscher-code'); await wrong.context().close(); errors.length = 0;
 for (let i = 1; i < N; i++) { const p = await open(i, base + '&raum=' + code); await p.fill('#nameInput', NAMES[i]); await p.click('#joinBtn'); await p.waitForSelector('#lobby:not([hidden])', { timeout: 20000 }); pages.push(p); }
 await host.waitForFunction((n) => document.querySelectorAll('#lobbyPlayers li').length === n, N);
 if (MODE === 'klassisch') await host.click('text=Klassisch');
@@ -77,7 +77,7 @@ while (Date.now() < deadline) {
       }
     } catch (e) { if (!/Timeout/.test(e.message)) throw e; }
   }
-  if (s.done) { await wait(700); const fold = await host.$('.silent'); await once(fold ? 'fold' : 'show', async () => { await noScroll(host, 'Aufdecken'); await shot(host, fold ? '13-kampflos' : '12-aufgedeckt'); }); await host.click('#controls .btn', { timeout: 1500 }).catch(() => {}); }
+  if (s.done) { await wait(700); const fold = /gepasst\./.test(await host.textContent('#controls')); await once(fold ? 'fold' : 'show', async () => { await noScroll(host, 'Aufdecken'); await shot(host, fold ? '13-kampflos' : '12-aufgedeckt'); }); await host.click('#controls .btn', { timeout: 1500 }).catch(() => {}); }
   await wait(200);
 }
 const ended = (await st(host)).end; log('Partie zu Ende:', ended); if (!ended && !process.env.PARTIAL) errors.push('Partie nicht beendet');

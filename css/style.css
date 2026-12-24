@@ -133,7 +133,7 @@ body.playing { overflow: hidden; position: fixed; inset: 0; }
 .g { position: absolute; width: calc(50% - 26px); display: flex; align-items: center; gap: 6px; transform: translateY(-50%); opacity: 0; transition: opacity .3s; }
 .g.on { opacity: 1; animation: pop .35s; } .g.L { left: 0; flex-direction: row-reverse; text-align: right; } .g.R { right: 0; text-align: left; }
 .g .av { font-size: 1.45rem; line-height: 1; } .g .tx { min-width: 0; line-height: 1.08; } .g .tx span { display: block; font-size: .8rem; color: #cfe6dc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .g b { font-size: 1.08rem; white-space: nowrap; }
-.g.win b { color: var(--gold2); } .g.win .av { filter: drop-shadow(0 0 8px var(--gold)); } .g.lose { opacity: .55; }
+.g b { display: block; overflow: hidden; text-overflow: ellipsis; } .g b small { font-size: .78rem; font-weight: 600; color: #cfe6dc; } .g.win b { color: var(--gold2); } .g.win .av { filter: drop-shadow(0 0 8px var(--gold)); } .g.lose { opacity: .55; }
 .dot { position: absolute; left: 50%; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: var(--ivory); opacity: 0; } .dot.on { opacity: 1; }
 .ans { position: absolute; left: 50%; width: 46px; height: 6px; margin: -3px -23px; border-radius: 3px; background: var(--gold); box-shadow: 0 0 18px 4px #e9b949; opacity: 0; } .ans.on { opacity: 1; animation: pop .4s; }
 .silent { margin: auto; font-size: 1.3rem; font-weight: 600; } .silent .av { font-size: 4rem; }

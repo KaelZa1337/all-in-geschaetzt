@@ -121,13 +121,16 @@ test('Gleichstand auch bei Kommazahlen', () => {
   assert.equal(g.result.pots[0].winners.length, 2);
 });
 
-test('Alle passen: Sieger sofort, Schätzung bleibt geheim', () => {
+test('Alle passen: Sieger sofort, danach liegen alle Schätzungen offen', () => {
   const g = game(3, { guesses: [777, 888, 999] });
-  go(g, 'p1', 'fold'); go(g, 'p2', 'fold');
+  go(g, 'p1', 'fold');
+  const s = JSON.stringify(E.viewFor(g, 'p2'));
+  assert.ok(!s.includes('777') && !s.includes('999'), 'vor dem Rundenende geheim');
+  go(g, 'p2', 'fold');
   assert.equal(g.result.kind, 'fold');
   assert.deepEqual(chips(g), [1000, 990, 1010]);
-  const s = JSON.stringify(E.viewFor(g, 'p1'));
-  assert.ok(!s.includes('999') && !s.includes('888'));
+  assert.deepEqual(E.viewFor(g, 'p1').result.all, { p1: 777, p2: 888, p3: 999 });
+  assert.equal(E.viewFor(g, 'p1').result.allDev.p1, 677);
 });
 
 test('Keine Geheimnisse in der Sicht vor dem Aufdecken', () => {

@@ -1,9 +1,9 @@
 // Verbindet Oberfläche, Netzwerk und (beim Host) den Raum mit den Spielregeln.
-import { Room } from './room.js?v=3';
-import { HostNet, ClientNet, newCode, nextCode, newToken, fingerprint, normalizeCode, supported } from './net.js?v=3';
-import * as UI from './ui.js?v=3';
-import { unlock, play } from './sound.js?v=3';
-import { parseGerman, formatValue } from './numbers.js?v=3';
+import { Room } from './room.js?v=4';
+import { HostNet, ClientNet, newCode, nextCode, newToken, fingerprint, normalizeCode, supported } from './net.js?v=4';
+import * as UI from './ui.js?v=5';
+import { unlock, play } from './sound.js?v=4';
+import { parseGerman, formatValue } from './numbers.js?v=4';
 import qrcode from '../vendor/qrcode.mjs';
 
 const { $, esc } = UI;

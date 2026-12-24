@@ -1,9 +1,9 @@
 // Oberfläche: zeichnet die Sicht (view), die der Host schickt. Kennt keine Geheimnisse und keine Regeln.
-import { parseGerman, formatValue, formatChips } from './numbers.js?v=3';
-import { revealPlan, GUESS_STEP, LEAD_IN } from './timing.js?v=3';
-import { AVATARS } from './room.js?v=3';
-import { play, vibrate, isMuted, setMuted } from './sound.js?v=3';
-import { confetti, flyChips } from './fx.js?v=3';
+import { parseGerman, formatValue, formatNumber, formatChips } from './numbers.js?v=4';
+import { revealPlan, GUESS_STEP, LEAD_IN } from './timing.js?v=4';
+import { AVATARS } from './room.js?v=4';
+import { play, vibrate, isMuted, setMuted } from './sound.js?v=4';
+import { confetti, flyChips } from './fx.js?v=4';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -61,7 +61,8 @@ export const RULES = `<h2>So geht’s</h2>
 <li>Alle tippen gleichzeitig und geheim eine Zahl. Wer nichts tippt, passt. Läuft die Zeit ab, zählt die eingetippte Zahl.</li>
 <li>Jetzt wird reihum gesetzt wie beim Poker: passen, schieben, mitgehen, erhöhen oder All-in.</li>
 <li>Beim Aufdecken gewinnt, wer am nächsten an der Lösung liegt. Bei Gleichstand wird geteilt.</li>
-<li>Passen alle anderen, gewinnst du sofort, und deine Schätzung bleibt geheim. Bluffen lohnt sich!</li></ol>
+<li>Passen alle anderen, gewinnst du sofort, ohne dass deine Schätzung zählt. Bluffen lohnt sich!</li>
+<li>Nach jeder Runde liegen alle Schätzungen offen, auch die von Spielern, die gepasst haben.</li></ol>
 <h3>Gut zu wissen</h3>
 <ul><li>Im Modus „Klassisch“ gibt es drei Setzrunden, dazwischen je einen Hinweis. Die Schätzung bleibt, wie sie ist.</li>
 <li>Wer all-in ist, kann nur um den Teil spielen, den er selbst mitgegangen ist. Um den Rest geht es in Side Pots.</li>
@@ -173,7 +174,8 @@ function renderMoney() {
   $('#potVal').textContent = formatChips(g.pot);
   $('#sPot').textContent = formatChips(g.pot);
   $('#sChips').textContent = p ? formatChips(shownChips(p)) : 'Zuschauer';
-  $('#sGuess').textContent = g.myGuess === null || !g.question ? '–' : formatValue(g.myGuess, g.question.unit);
+  const mine = g.myGuess === null || !g.question ? '–' : formatValue(g.myGuess, g.question.unit);
+  $('#sGuess').textContent = mine.length > 13 ? formatNumber(g.myGuess, g.question.unit) : mine;
 }
 
 function renderCard(newHand, animate) {
@@ -407,14 +409,17 @@ function startReveal() {
   const sol = $('.sol'); sol.className = 'sol'; $('#solVal').textContent = '?';
   const line = $('#line');
   const at = (ms, fn, sound) => (ms <= el ? fn() : later(ms - el, () => { fn(); sound?.(); }));
-  if (r.kind !== 'showdown') {
+  const all = r.all || r.guesses;
+  if (!Object.keys(all).length) {
     const id = r.pots[0]?.winners[0];
     line.innerHTML = '';
     line.style.display = 'flex';
-    line.innerHTML = `<div class="silent"><div class="av">${id ? who(id).avatar : '🤷'}</div>${id ? `${nm(id)} ${verb(id, 'gewinnst', 'gewinnt')} kampflos.<br>${id === view.you ? 'Deine Schätzung bleibt dein Geheimnis.' : 'Die Schätzung bleibt geheim.'}` : 'Keine einzige Schätzung.'}</div>`;
+    line.innerHTML = `<div class="silent"><div class="av">${id ? who(id).avatar : '🤷'}</div>${id ? `${nm(id)} ${verb(id, 'gewinnst', 'gewinnt')} kampflos.` : 'Keine einzige Schätzung.'}</div>`;
   } else {
     line.style.display = '';
-    drawLine(line, r, q);
+    drawLine(line, all, q);
+  }
+  if (r.kind === 'showdown') {
     r.order.forEach((id, i) => at(LEAD_IN + i * GUESS_STEP, () => { line.querySelectorAll(`[data-g="${id}"]`).forEach((x) => x.classList.add('on')); }, () => play('pop', i)));
     at(plan.drumAt, () => { if (el < plan.answerAt) sol.classList.add('drum'); }, () => play('drum', plan.answerAt - plan.drumAt));
     for (let t = plan.drumAt; t < plan.answerAt; t += 70) {
@@ -430,10 +435,14 @@ function showAnswer(live) {
   revealStage = 'answer';
   $('.sol').className = 'sol done'; $('#solVal').textContent = formatValue(q.answer, q.unit);
   for (const x of document.querySelectorAll('#line .ans')) x.classList.add('on');
+  // Wer gepasst hat, erscheint erst zusammen mit der Lösung.
+  for (const x of document.querySelectorAll('#line .g, #line .dot')) x.classList.add('on');
   for (const x of document.querySelectorAll('#line .g')) {
-    const id = x.dataset.g; const d = r.dev[id];
+    const id = x.dataset.g; const d = (r.allDev || r.dev)[id];
+    const out = g.players.find((p) => p.id === id)?.folded;
     x.classList.add(r.won[id] ? 'win' : 'lose');
-    $('.tx span', x).textContent = d === 0 ? 'Volltreffer!' : `${formatChipsFree(d)} daneben`;
+    if (out) $('.tx span', x).append(', gepasst');
+    $('b', x).insertAdjacentHTML('beforeend', ` <small>${d === 0 ? 'Volltreffer!' : `± ${formatChipsFree(d)}`}</small>`);
   }
   renderMoney(); renderControls();
   if (!live) return;
@@ -445,16 +454,17 @@ function showAnswer(live) {
   else if (p?.inHand && r.kind === 'showdown' && r.dev[view.you] !== undefined) later(500, () => play('lose'));
 }
 
-function drawLine(box, r, q) {
+function drawLine(box, guesses, q) {
+  const ids = Object.keys(guesses);
   const H = box.clientHeight; const W = box.clientWidth;
-  const vals = [...r.order.map((id) => r.guesses[id]), q.answer];
+  const vals = [...Object.values(guesses), q.answer];
   const min = Math.min(...vals); const max = Math.max(...vals);
   // Liegen die Schätzungen weit auseinander, hilft eine logarithmische Skala.
   const f = min >= 0 && max > 30 * Math.max(1, median(vals) / 4) && max > 20 * Math.max(min, 0.5) ? (x) => Math.log1p(x) : (x) => x;
   const span = f(max) - f(min) || 1; const pad = 24;
   const y = (x) => (max === min ? H / 2 : H - pad - ((f(x) - f(min)) / span) * (H - 2 * pad));
   const sides = { L: [], R: [] };
-  [...r.order].sort((a, b) => r.guesses[b] - r.guesses[a]).forEach((id, i) => sides[i % 2 ? 'R' : 'L'].push({ id, y: y(r.guesses[id]) }));
+  ids.sort((a, b) => guesses[b] - guesses[a]).forEach((id, i) => sides[i % 2 ? 'R' : 'L'].push({ id, y: y(guesses[id]) }));
   let out = '<div class="axis"></div><svg>'; let labels = '';
   for (const [s, list] of Object.entries(sides)) {
     const gap = Math.min(42, (H - 36) / Math.max(1, list.length - 0.999));
@@ -462,7 +472,7 @@ function drawLine(box, r, q) {
     for (let i = list.length - 1; i >= 0; i--) list[i].ly = Math.min(list[i].ly, i === list.length - 1 ? H - 18 : list[i + 1].ly - gap);
     for (const it of list) {
       out += `<line class="dotline" data-g="${it.id}" x1="${W / 2}" y1="${it.y}" x2="${W / 2 + (s === 'L' ? -24 : 24)}" y2="${it.ly}"/>`;
-      labels += `<i class="dot" data-g="${it.id}" style="top:${it.y}px"></i><div class="g ${s}" data-g="${it.id}" style="top:${it.ly}px"><span class="av" style="display:inline">${who(it.id).avatar}</span><div class="tx"><span>${nm(it.id)}</span><b>${esc(formatValue(r.guesses[it.id], q.unit))}</b></div></div>`;
+      labels += `<i class="dot" data-g="${it.id}" style="top:${it.y}px"></i><div class="g ${s}" data-g="${it.id}" style="top:${it.ly}px"><span class="av" style="display:inline">${who(it.id).avatar}</span><div class="tx"><span>${nm(it.id)}</span><b>${esc(formatNumber(guesses[it.id], q.unit))}</b></div></div>`;
     }
   }
   box.innerHTML = `${out}</svg>${labels}<i class="ans" style="top:${y(q.answer)}px"></i>`;
