@@ -9,7 +9,7 @@ const { PeerServer } = require('peer');
 const root = new URL('..', import.meta.url).pathname; const shots = process.env.SHOTS || join(root, 'shots'); mkdirSync(shots, { recursive: true });
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const PORT = Number(process.env.PORT || 8123);
-const base = process.env.BASE || `http://127.0.0.1:${PORT}/all-in-geschaetzt/?peerport=${PORT + 1000}`;
+const base = process.env.BASE || `http://127.0.0.1:${PORT}/all-in-geschaetzt/?peerport=${PORT + 1000}&mqttport=9`;
 http.createServer((q, r) => { try { let p = decodeURIComponent(q.url.split('?')[0]).replace('/all-in-geschaetzt/', ''); if (!p) p = 'index.html'; const b = readFileSync(join(root, p)); r.writeHead(200, { 'content-type': types[extname(p)] || 'text/plain' }); r.end(b); } catch { r.writeHead(404); r.end(); } }).listen(PORT, '127.0.0.1');
 PeerServer({ port: PORT + 1000, host: '127.0.0.1', path: '/' });
 const N = Number(process.env.N || 3); const MODE = process.env.MODE || 'schnell';
@@ -20,7 +20,7 @@ const log = (...a) => console.log(...a); const wait = (ms) => new Promise((r) =>
 const shot = (p, n) => p.screenshot({ path: join(shots, n + '.png') });
 async function open(i, url) {
   const c = await browser.newContext({ viewport: size, hasTouch: true, isMobile: size.width < 700, deviceScaleFactor: 1 }); const p = await c.newPage();
-  p.on('pageerror', (e) => errors.push(`${i}: ${e.message}`)); p.on('console', (m) => m.type() === 'error' && errors.push(`${i}: ${m.text()}`));
+  p.on('pageerror', (e) => errors.push(`${i}: ${e.message}`)); p.on('console', (m) => m.type() === 'error' && !m.text().includes(':9/mqtt') && errors.push(`${i}: ${m.text()}`));
   await p.goto(url); return p;
 }
 async function noScroll(p, tag) {

@@ -1,6 +1,6 @@
 // Verbindet Oberfläche, Netzwerk und (beim Host) den Raum mit den Spielregeln.
 import { Room } from './room.js';
-import { HostNet, ClientNet, newCode, newToken, normalizeCode, supported } from './net.js';
+import { HostNet, ClientNet, newCode, newToken, normalizeCode, supported } from './net.js?v=2';
 import * as UI from './ui.js';
 import { unlock, play } from './sound.js';
 import { parseGerman, formatValue } from './numbers.js';
@@ -16,7 +16,7 @@ const HOST = 'aig-host'; const PLAYER = 'aig-player'; const PROFILE = 'aig-profi
 
 let room = null; let net = null; let loop = null; let ticker = null; let view = null; let wake = null;
 const inviteUrl = (code) => `${location.origin}${location.pathname}?${extra()}raum=${code}`;
-const extra = () => { const p = new URLSearchParams(location.search).get('peerport'); return p ? `peerport=${p}&` : ''; };
+const extra = () => { const p = new URLSearchParams(location.search); return ['peerport', 'mqttport', 'relay'].filter((k) => p.has(k)).map((k) => `${k}=${p.get(k)}&`).join(''); };
 const setUrl = (code) => history.replaceState(null, '', code ? inviteUrl(code) : location.pathname + (extra() ? '?' + extra().slice(0, -1) : ''));
 
 // ---------- Start ----------
@@ -130,7 +130,8 @@ function save(token) {
 // ---------- Mitspieler ----------
 const FAIL = {
   noroom: ['Raum nicht gefunden', (c) => `Unter dem Code ${c} ist gerade kein Spiel offen. Stimmt der Code, und hat der Host den Tab noch geöffnet?`],
-  timeout: ['Verbindung fehlgeschlagen', () => 'Der Host ist nicht erreichbar. Am besten seid ihr alle im selben WLAN. Manche Firmen- und Mobilfunknetze blockieren Direktverbindungen.'],
+  timeout: ['Verbindung fehlgeschlagen', () => 'Der Host ist nicht erreichbar. Hat der Host das Spiel offen und im Vordergrund? Ladet am besten beide die Seite einmal neu.'],
+  signal: ['Kein Kontakt zum Server', () => 'Dein Browser erreicht den Vermittlungsserver nicht. Schalte VPN oder Werbeblocker aus, wechsle kurz zwischen WLAN und mobilen Daten oder nimm Chrome.'],
   network: ['Verbindung fehlgeschlagen', () => 'Bitte prüfe deine Internetverbindung.'],
   closed: ['Verbindung fehlgeschlagen', () => 'Der Host hat die Verbindung geschlossen.'],
   browser: ['Browser zu alt', () => 'Dieser Browser unterstützt keine Direktverbindungen. Bitte nimm einen aktuellen Browser.'],

@@ -9,6 +9,7 @@ Schätzquiz trifft Poker, für 2 bis 10 Spieler im Browser. Nur Spielgeld.
 - `js/engine.js`: Regeln (Blinds, Setzrunden, Side Pots, Auszahlung), ohne DOM und Netzwerk
 - `js/room.js`: Raum auf dem Gerät des Hosts (Mitglieder, Uhr, Speichern)
 - `js/net.js`: Verbindung über PeerJS (WebRTC)
+- `js/relay.js`: verschlüsselter Ersatzweg über offene MQTT-Server, falls keine Direktverbindung klappt
 - `js/ui.js`, `js/fx.js`, `js/sound.js`: Oberfläche, Effekte, Klänge
 - `questions.json`: Fragen, nur der Host lädt sie
 

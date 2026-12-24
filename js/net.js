@@ -1,4 +1,6 @@
 // Netzwerk über PeerJS (WebRTC). Kennt keine Spielregeln, reicht nur Nachrichten weiter.
+import { RelayHost, RelayClient } from './relay.js?v=2';
+
 const PREFIX = 'allin-geschaetzt-v1-';
 const PING = 2500;
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
@@ -17,6 +19,10 @@ function peerOptions() {
   return { debug: 0 }; // Voreinstellung: kostenloser PeerJS-Cloud-Server samt STUN/TURN
 }
 
+const RELAY_AFTER = 4000; // so lange hat die Direktverbindung Vorsprung
+const params = () => new URLSearchParams(location.search);
+const relayFirst = () => params().has('relay') || sessionStorage.getItem('aig-relay') === '1';
+
 export const supported = () => !!(window.Peer && window.RTCPeerConnection);
 
 /** Verbindungsstelle auf dem Gerät des Hosts. */
@@ -28,6 +34,7 @@ export class HostNet {
     this.closed = false;
     this.ready = false;
     this.open();
+    this.relay = new RelayHost(code, (ch) => this.acceptRelay(ch));
     this.lastBeat = Date.now();
     this.timer = setInterval(() => this.beat(), PING);
   }
@@ -60,6 +67,18 @@ export class HostNet {
     }, 2500);
   }
 
+  /** Gast ohne Direktverbindung: gleiche Behandlung, anderer Transport. */
+  acceptRelay(ch) {
+    const link = { seen: Date.now(), send: (o) => ch.send(o), close: () => ch.send({ t: 'bye' }) };
+    link.drop = () => { if (this.links.delete(link)) this.room.disconnect(link); };
+    this.links.add(link);
+    return (msg) => {
+      if (!this.links.has(link)) { ch.send({ t: 'bye' }); return; }
+      link.seen = Date.now();
+      if (msg?.t === 'bye') link.drop(); else if (msg?.t !== 'ping') this.room.receive(link, msg);
+    };
+  }
+
   accept(conn) {
     const link = {
       seen: Date.now(),
@@ -72,6 +91,7 @@ export class HostNet {
     conn.on('data', (msg) => {
       link.seen = Date.now();
       if (msg?.t === 'ping') return;
+      if (msg?.t === 'bye') { drop(); return; }
       // Nach einer langen Pause gilt eine totgeglaubte Verbindung wieder.
       if (!this.links.has(link)) { conn.close(); return; }
       this.room.receive(link, msg);
@@ -92,6 +112,7 @@ export class HostNet {
 
   close() {
     this.closed = true;
+    this.relay.close();
     clearInterval(this.timer); clearTimeout(this.retryTimer);
     this.peer?.destroy();
   }
@@ -111,44 +132,61 @@ export class ClientNet {
   connect() {
     if (this.closed) return;
     const n = ++this.attempt;
-    this.linked = false;
+    this.drop();
     const current = () => !this.closed && n === this.attempt;
-    clearTimeout(this.deadline);
-    this.deadline = setTimeout(() => current() && this.failed('timeout'), 15000);
-    const link = () => {
-      if (!current()) return;
-      const conn = this.conn = this.peer.connect(PREFIX + this.code, { reliable: true, serialization: 'json' });
-      if (!conn) { this.failed('network'); return; }
-      conn.on('open', () => {
-        if (!current()) return;
-        clearTimeout(this.deadline);
-        this.linked = true;
-        this.seen = Date.now();
-        conn.send(this.hello());
-      });
-      conn.on('data', (msg) => {
-        if (!current()) return;
-        this.seen = Date.now();
-        if (msg?.t === 'view') this.established = true;
-        this.onMessage(msg);
-      });
-      conn.on('close', () => current() && this.failed('closed'));
-      conn.on('error', () => current() && this.failed('network'));
+    let why = 'signal'; let opened = false;
+    const failSoon = (ms) => { clearTimeout(this.deadline); this.deadline = setTimeout(() => current() && !this.linked && this.failed(why), ms); };
+    failSoon(20000);
+
+    const joined = () => { clearTimeout(this.deadline); this.linked = true; this.seen = Date.now(); this.send(this.hello()); };
+    const got = (msg) => {
+      this.seen = Date.now();
+      if (msg?.t === 'bye') { this.failed('closed'); return; }
+      if (msg?.t === 'view') this.established = true;
+      this.onMessage(msg);
     };
-    this.peer?.destroy();
+    const startRelay = () => {
+      if (!current() || this.linked || this.relay) return;
+      const relay = this.relay = new RelayClient(this.code, () => {
+        if (!current() || this.linked) { relay.close(); return; }
+        sessionStorage.setItem('aig-relay', '1');
+        this.conn = null; this.via = relay; joined();
+      }, (msg) => { if (current() && this.via === relay) got(msg); });
+    };
+    if (relayFirst()) startRelay(); else setTimeout(startRelay, RELAY_AFTER);
+
     const peer = this.peer = new window.Peer(peerOptions());
-    let opened = false;
-    peer.on('open', () => { if (!opened) { opened = true; link(); } });
+    peer.on('open', () => {
+      if (opened || !current()) return;
+      opened = true; why = 'timeout';
+      if (this.linked || params().has('relay')) return;
+      const conn = this.conn = peer.connect(PREFIX + this.code, { reliable: true, serialization: 'json' });
+      if (!conn) { startRelay(); return; }
+      conn.on('open', () => {
+        if (!current() || this.linked) { conn.close(); return; }
+        this.relay?.close(); this.relay = null;
+        this.via = { send: (o) => { if (!conn.open) return false; conn.send(o); return true; }, close: () => conn.close() };
+        this.conn = conn; joined();
+      });
+      conn.on('data', (msg) => { if (current() && this.linked && this.conn === conn) got(msg); });
+      const lost = (reason) => { if (!current()) return; if (!this.linked) startRelay(); else if (this.conn === conn) this.failed(reason); };
+      conn.on('close', () => lost('closed'));
+      conn.on('error', () => lost('network'));
+    });
     peer.on('error', (e) => {
       if (!current() || this.linked) return; // Der Vermittlungsserver ist nach dem Verbinden egal.
-      this.failed(e.type === 'peer-unavailable' ? 'noroom' : e.type === 'browser-incompatible' ? 'browser' : 'network');
+      startRelay();
+      // Kennt der Vermittlungsserver den Raum nicht, bekommt der Ersatzweg noch eine kurze Chance.
+      if (e.type === 'peer-unavailable') { why = 'noroom'; failSoon(5000); }
     });
   }
+
+  drop() { this.linked = false; this.relay?.close(); this.relay = null; this.via = null; this.conn = null; this.peer?.destroy(); }
 
   failed(reason) {
     clearTimeout(this.deadline);
     this.attempt++;
-    this.linked = false;
+    this.drop();
     if (!this.established) { this.close(); this.onFail(reason); return; }
     this.onLost();
     clearTimeout(this.again);
@@ -166,13 +204,15 @@ export class ClientNet {
   }
 
   send(msg) {
-    if (!this.linked || !this.conn?.open) return false;
-    try { this.conn.send(msg); return true; } catch { return false; }
+    if (!this.linked || !this.via) return false;
+    try { return this.via.send(msg) !== false; } catch { return false; }
   }
 
   close() {
+    this.send({ t: 'bye' });
     this.closed = true;
     clearInterval(this.timer); clearTimeout(this.deadline); clearTimeout(this.again);
-    this.peer?.destroy();
+    // Kurz warten, damit eine letzte Nachricht noch hinausgeht.
+    setTimeout(() => this.drop(), 150);
   }
 }
