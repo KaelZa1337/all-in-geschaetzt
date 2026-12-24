@@ -1,9 +1,9 @@
 // Oberfläche: zeichnet die Sicht (view), die der Host schickt. Kennt keine Geheimnisse und keine Regeln.
-import { parseGerman, formatValue, formatChips } from './numbers.js';
-import { revealPlan, GUESS_STEP, LEAD_IN } from './timing.js';
-import { AVATARS } from './room.js';
-import { play, vibrate, isMuted, setMuted } from './sound.js';
-import { confetti, flyChips } from './fx.js';
+import { parseGerman, formatValue, formatChips } from './numbers.js?v=3';
+import { revealPlan, GUESS_STEP, LEAD_IN } from './timing.js?v=3';
+import { AVATARS } from './room.js?v=3';
+import { play, vibrate, isMuted, setMuted } from './sound.js?v=3';
+import { confetti, flyChips } from './fx.js?v=3';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -65,8 +65,9 @@ export const RULES = `<h2>So geht’s</h2>
 <h3>Gut zu wissen</h3>
 <ul><li>Im Modus „Klassisch“ gibt es drei Setzrunden, dazwischen je einen Hinweis. Die Schätzung bleibt, wie sie ist.</li>
 <li>Wer all-in ist, kann nur um den Teil spielen, den er selbst mitgegangen ist. Um den Rest geht es in Side Pots.</li>
-<li>Ohne Chips scheidest du aus und schaust zu. Wer übrig bleibt, gewinnt.</li>
-<li>Seite aus Versehen geschlossen? Einfach den Link noch einmal öffnen, dein Platz bleibt frei.</li></ul>`;
+<li>Ohne Chips bist du raus. Mit einem Rebuy steigst du mit neuem Startkapital wieder ein. Das geht nur zwischen zwei Runden und nur zu Beginn der Partie, so oft es der Host erlaubt. Wer übrig bleibt, gewinnt.</li>
+<li>Seite aus Versehen geschlossen? Einfach den Link noch einmal öffnen, dein Platz bleibt frei.</li>
+<li>Ist der Host länger weg, übernimmt automatisch der nächste Spieler. Die laufende Frage wird dann ersetzt, die Einsätze gehen zurück.</li></ul>`;
 
 // ---------- Beitreten ----------
 export function joinForm({ title, button, name, avatar, onSubmit, onBack }) {
@@ -125,14 +126,14 @@ function renderLobby() {
   for (const [id, on] of [['#settingsBox', host], ['#hostWarn', host], ['#startBtn', host], ['#summaryBox', !host], ['#waitStart', !host]]) $(id).hidden = !on;
   if (host) {
     const f = $('#settingsForm');
-    for (const k of ['startChips', 'smallBlind', 'bigBlind', 'blindEvery', 'thinkSeconds']) if (document.activeElement !== f[k]) f[k].value = s[k];
+    for (const k of ['startChips', 'smallBlind', 'bigBlind', 'blindEvery', 'thinkSeconds', 'betSeconds', 'rebuys', 'rebuyRounds']) if (document.activeElement !== f[k]) f[k].value = s[k];
     f.mode.value = s.mode;
     $('#customBtn').textContent = v.customCount ? `Eigene Fragen (${v.customCount})` : 'Eigene Fragen hinzufügen';
     const n = v.members.filter((m) => m.connected).length;
     $('#startBtn').disabled = n < 2;
     $('#startBtn').textContent = n < 2 ? 'Warte auf Mitspieler …' : `Spiel starten (${n} Spieler)`;
   } else {
-    html($('#summary'), `Modus <b>${s.mode === 'klassisch' ? 'Klassisch' : 'Schnell'}</b>, ${formatChips(s.startChips)} Chips, Blinds ${formatChips(s.smallBlind)}/${formatChips(s.bigBlind)}, ${s.thinkSeconds} Sekunden Bedenkzeit. ${s.blindEvery ? `Die Blinds steigen alle ${s.blindEvery} Runden.` : 'Die Blinds bleiben gleich.'}`);
+    html($('#summary'), `Modus <b>${s.mode === 'klassisch' ? 'Klassisch' : 'Schnell'}</b>, ${formatChips(s.startChips)} Chips, Blinds ${formatChips(s.smallBlind)}/${formatChips(s.bigBlind)}, ${s.thinkSeconds} Sekunden zum Schätzen, ${s.betSeconds} zum Setzen. ${s.rebuys ? `Rebuys je Spieler: ${s.rebuys}, bis Runde ${s.rebuyRounds}.` : 'Kein Rebuy.'} ${s.blindEvery ? `Die Blinds steigen alle ${s.blindEvery} Runden.` : 'Die Blinds bleiben gleich.'}`);
     $('#waitStart').textContent = 'Du bist dabei! Der Host startet gleich.';
   }
 }
@@ -253,7 +254,7 @@ function renderSeats() {
     const n = p.chips ? Math.min(7, 1 + Math.round(Math.log2(1 + (3 * p.chips) / view.settings.startChips) * 1.6)) : 0;
     const tag = p.out ? '' : p.allIn ? 'allin' : p.last;
     html(el, `<div class="ring"><div class="ava">${m.avatar}</div></div>
-      <div class="plate"><div class="nm">${p.id === view.you ? 'Du' : esc(m.name)}</div><div class="ch">${p.out ? 'raus' : formatChips(shownChips(p))}</div></div>
+      <div class="plate"><div class="nm">${p.id === view.you ? 'Du' : esc(m.name)}</div><div class="ch">${p.rebuyPending ? 'Rebuy' : p.out ? 'raus' : formatChips(shownChips(p))}</div></div>
       ${tag ? `<div class="tag ${tag === 'timeout' ? 'fold' : tag}">${TAGS[tag]}</div>` : ''}
       ${p.id === g.dealerId ? `<div class="d ${side}" title="Dealer">D</div>` : ''}
       ${p.bet > 0 && g.phase === 'bet' ? `<div class="bet ${centered ? side : 'u'}"><span class="chipdot"></span>${formatChips(p.bet)}</div>` : ''}
@@ -284,12 +285,12 @@ let ctlKey = '';
 function renderControls() {
   const g = view.game; const p = me(); const box = $('#controls');
   let key; let build;
-  if (g.phase === 'reveal') { key = `r${g.hand}${revealStage}${view.you === view.hostId}`; build = buildResult; }
+  if (g.phase === 'reveal') { key = `r${g.hand}${revealStage}${view.you === view.hostId}${p?.out}${p?.rebuyPending}${p?.declined}${g.rebuyWait}${g.undecided}`; build = buildResult; }
   else if (g.legal) { key = `b${g.hand}.${g.turnSeq}`; build = buildBet; }
   else if (g.phase === 'guess' && p?.inHand && !p.folded && !p.guessed) { key = `g${g.hand}`; build = buildGuess; }
   else {
     ctlKey = '';
-    const lead = !p || p.out ? (p ? 'Du bist ausgeschieden und schaust zu.' : 'Du schaust zu und bist in der nächsten Partie dabei.')
+    const lead = !p || p.out ? (p ? `Du bist ausgeschieden und schaust zu.${p.rebuys < view.settings.rebuys && g.round <= view.settings.rebuyRounds ? ' Nach dieser Runde kannst du noch einen Rebuy nehmen.' : ''}` : 'Du schaust zu und bist in der nächsten Partie dabei.')
       : p.folded ? 'Du hast gepasst.' : p.allIn && g.phase === 'bet' ? 'Du bist all-in. Daumen drücken!' : g.phase === 'guess' ? `Deine Schätzung steht: <b>${esc(formatValue(g.myGuess, g.question.unit))}</b>` : '';
     const open = g.players.filter((x) => x.inHand && !x.folded && !x.guessed).map((x) => esc(who(x.id).name));
     const sub = g.phase === 'guess' ? `Es überlegen noch: ${open.join(', ')}` : g.turnId ? `<b>${esc(who(g.turnId).name)}</b> ist am Zug` : '';
@@ -367,6 +368,8 @@ function buildBet(box, g) {
   box.querySelectorAll('[data-a=fold],[data-a=check],[data-a=call]').forEach((b) => { b.onclick = () => act(b.dataset.a); });
 }
 
+const rebuyBtn = (p) => `<button class="btn gold" data-r="rebuy">Rebuy: ${formatChips(view.settings.startChips)} Chips<small>${p.rebuysLeft === 1 ? 'letzter Rebuy' : `noch ${p.rebuysLeft} möglich`}</small></button>`;
+function bindRebuy(box) { box.querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => { play(b.dataset.r === 'rebuy' ? 'chip' : 'tap'); hooks.send({ t: b.dataset.r }); }; }); }
 function buildResult(box, g) {
   const r = g.result; const q = g.question;
   if (revealStage !== 'answer') { box.innerHTML = `<div class="idle"><p>${r.kind === 'showdown' ? 'Wer liegt am nächsten dran?' : ''}</p></div>`; return; }
@@ -384,14 +387,21 @@ function buildResult(box, g) {
   const back = Object.entries(r.refunds).filter(([, n]) => n > 0);
   if (r.kind !== 'void' && back.length) pots += `${pots ? '<br>' : ''}Nicht gedeckt, zurück an ${back.map(([id, n]) => `${id === view.you ? 'dich' : esc(who(id).name)}: ${formatChips(n)}`).join(', ')}`;
   const out = r.eliminated.length ? `<br>${r.eliminated.map((id) => `${nm(id)} ${verb(id, 'bist', 'ist')} raus`).join(', ')}` : '';
-  box.innerHTML = `<div class="res"><h3>${head}</h3>${pots || out ? `<p class="pots">${pots}${out}</p>` : ''}<p class="ex">${esc(q.explanation || '')}</p></div>${view.you === view.hostId ? '<button class="btn">Weiter</button>' : ''}`;
-  const b = $('.btn', box); if (b) b.onclick = () => hooks.next();
+  const p = me(); const host = view.you === view.hostId;
+  if (g.rebuyWait) { head = p?.rebuysLeft && !p.declined ? 'Willst du weiterspielen?' : 'Kommt noch ein Rebuy?'; pots = g.undecided.filter((id) => id !== view.you).map((id) => esc(who(id).name)).join(', '); if (pots) pots += ' überlegt noch.'; }
+  if (p?.rebuyPending) pots += `${pots ? '<br>' : ''}Du bist ab der nächsten Runde wieder dabei!`;
+  const ask = p?.rebuysLeft && !p.declined;
+  const buttons = ask ? `<div class="acts two">${`<button class="btn" data-r="norebuy">Zuschauen</button>${rebuyBtn(p)}`}</div>${host && !g.rebuyWait ? '<button class="btn small" style="margin:0" data-next>Weiter</button>' : ''}`
+    : host ? `<button class="btn" data-next>${g.rebuyWait ? 'Nicht länger warten' : 'Weiter'}</button>` : '';
+  box.innerHTML = `<div class="res"><h3>${head}</h3>${pots || out ? `<p class="pots">${pots}${out}</p>` : ''}${g.rebuyWait || ask ? '' : `<p class="ex">${esc(q.explanation || '')}</p>`}</div>${buttons}`;
+  bindRebuy(box);
+  const b = $('[data-next]', box); if (b) b.onclick = () => hooks.next();
 }
 
 // ---------- Aufdecken ----------
 function startReveal() {
   const g = view.game; const r = g.result; const q = g.question; const plan = revealPlan(r);
-  const el = view.total - left(); // schon vergangene Zeit, z. B. nach Neuladen
+  const el = g.rebuyWait ? Infinity : view.total - left(); // schon vergangene Zeit, z. B. nach Neuladen
   revealStage = 'guesses';
   $('.rq').textContent = q.text;
   const sol = $('.sol'); sol.className = 'sol'; $('#solVal').textContent = '?';
@@ -476,7 +486,7 @@ function renderEnd() {
   const al = top((p) => p.stats.allIns); if (al.stats.allIns) aw.push(['Zocker', `${esc(who(al.id).name)} war ${times(al.stats.allIns)} all-in`]);
   const bp = top((p) => p.stats.biggestPot); if (bp.stats.biggestPot) aw.push(['Dickster Pot', `${esc(who(bp.id).name)} hat ${formatChips(bp.stats.biggestPot)} Chips auf einmal abgeräumt`]);
   html($('#awards'), aw.map(([t, x]) => `<p><b>${t}</b>${x}</p>`).join(''));
-  html($('#stats'), `<tr><th></th><th>Spieler</th><th>Runden gewonnen</th><th>Größter Pot</th><th>Voll-<br>treffer</th><th>Gepasst</th><th>All-ins</th></tr>${list.map((p) => `<tr><td>${p.place}.</td><td>${who(p.id).avatar} ${esc(who(p.id).name)}</td><td>${p.stats.won} / ${p.stats.hands}</td><td>${formatChips(p.stats.biggestPot)}</td><td>${p.stats.exact}</td><td>${p.stats.folds}</td><td>${p.stats.allIns}</td></tr>`).join('')}`);
+  html($('#stats'), `<tr><th></th><th>Spieler</th><th>Runden gewonnen</th><th>Größter Pot</th><th>Voll-<br>treffer</th><th>Gepasst</th><th>All-ins</th><th>Re-<br>buys</th></tr>${list.map((p) => `<tr><td>${p.place}.</td><td>${who(p.id).avatar} ${esc(who(p.id).name)}</td><td>${p.stats.won} / ${p.stats.hands}</td><td>${formatChips(p.stats.biggestPot)}</td><td>${p.stats.exact}</td><td>${p.stats.folds}</td><td>${p.stats.allIns}</td><td>${p.rebuys}</td></tr>`).join('')}`);
 }
 
 // ---------- Laufende Anzeige ----------
@@ -486,11 +496,12 @@ function loop() {
   if (!view || $('#game').hidden) return;
   const l = left(); const k = view.total ? Math.min(1, l / view.total) : 0;
   $('#tbar i').style.transform = `scaleX(${k})`;
-  $('#tbar').classList.toggle('low', l < 8000 && view.phase !== 'reveal');
+  $('#tbar').classList.toggle('low', l < Math.min(8000, view.total * 0.35) && view.phase !== 'reveal');
   const t = $('.seat.turn'); if (t) t.style.setProperty('--p', k);
   const g = view.game; const mineOpen = g.legal || $('#guessInput');
   const sec = Math.ceil(l / 1000);
-  if (sec !== lastSec) { lastSec = sec; if (mineOpen && sec > 0 && sec <= 5 && !frozen && !view.paused) play('tick'); }
+  if (sec !== lastSec) { lastSec = sec; if (mineOpen && sec > 0 && sec <= (g.legal ? 3 : 5) && !frozen && !view.paused) play(g.legal ? 'alarm' : 'tick'); }
+  $('#game').classList.toggle('urgent', !!g.legal && l > 0 && l <= 3000 && !frozen && !view.paused && !view.hold);
   // Kurz vor Ablauf die eingetippte Zahl übernehmen, statt sie verfallen zu lassen.
   if ($('#guessInput') && l < 900 && l > 0 && !frozen && !view.paused && !view.hold && draft.sent !== draft.hand) { draft.sent = draft.hand; sendGuess(); }
 }

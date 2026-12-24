@@ -18,6 +18,6 @@ Kein Build-Schritt. Lokal starten: `python3 -m http.server`, dann `http://localh
 ## Tests
 
 - Regeln und Bot-Partien: `node --test tests/engine.test.mjs tests/room.test.mjs`
-- Browser: `node tests/e2e.mjs` (braucht `playwright` und `peer`)
+- Browser: `node tests/e2e.mjs` und `node tests/host-wechsel.mjs tab|schlaf|geht|rebuy` (brauchen `playwright` und `peer`)
 
 Fremde Bestandteile: PeerJS (MIT), qrcode-generator (MIT), Limelight und Barlow (SIL OFL).

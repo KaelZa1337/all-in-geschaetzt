@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/limelight-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=3">
 </head>
 <body>
 <noscript><p style="padding:2rem">Bitte JavaScript einschalten, um zu spielen.</p></noscript>
@@ -29,7 +29,7 @@
     <button id="btnCreate" class="btn gold">Spiel erstellen</button>
     <form id="codeForm" class="coderow">
       <label class="sr" for="codeInput">Raumcode</label>
-      <input id="codeInput" placeholder="CODE" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <input id="codeInput" placeholder="CODE" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false">
       <button class="btn">Beitreten</button>
     </form>
     <button id="btnRules" class="btn link">So geht’s</button>
@@ -74,18 +74,21 @@
         </fieldset>
         <div class="grid2">
           <label class="field">Startkapital<input name="startChips" type="number" inputmode="numeric" min="50"></label>
-          <label class="field">Bedenkzeit (Sekunden)<input name="thinkSeconds" type="number" inputmode="numeric" min="10" max="300"></label>
+          <label class="field">Blinds steigen alle … Runden (0 = nie)<input name="blindEvery" type="number" inputmode="numeric" min="0" max="50"></label>
+          <label class="field">Rebuys je Spieler (0 = aus)<input name="rebuys" type="number" inputmode="numeric" min="0" max="50"></label>
+          <label class="field">Rebuy bis Runde<input name="rebuyRounds" type="number" inputmode="numeric" min="1" max="200"></label>
+          <label class="field">Zeit zum Schätzen (s)<input name="thinkSeconds" type="number" inputmode="numeric" min="10" max="300"></label>
+          <label class="field">Zeit zum Setzen (s)<input name="betSeconds" type="number" inputmode="numeric" min="5" max="120"></label>
           <label class="field">Small Blind<input name="smallBlind" type="number" inputmode="numeric" min="1"></label>
           <label class="field">Big Blind<input name="bigBlind" type="number" inputmode="numeric" min="1"></label>
         </div>
-        <label class="field">Blinds steigen alle … Runden (0 = nie)<input name="blindEvery" type="number" inputmode="numeric" min="0" max="50"></label>
       </form>
       <button id="customBtn" class="btn small"></button>
     </section>
     <section class="panelbox" id="summaryBox"><h2>Einstellungen</h2><p id="summary"></p></section>
   </div>
   <div class="lobbyfoot">
-    <p id="hostWarn" class="warn">Du bist der Host: Lass diesen Tab während der ganzen Partie offen und im Vordergrund. Sonst steht das Spiel für alle still.</p>
+    <p id="hostWarn" class="warn">Du bist der Host: Lass diesen Tab offen und im Vordergrund. Bist du länger weg, übernimmt der nächste Spieler.</p>
     <button id="startBtn" class="btn gold"></button>
     <p id="waitStart" class="fine"></p>
     <div class="row2"><button class="btn link" data-open="rules">So geht’s</button><button id="lobbyLeave" class="btn link">Raum verlassen</button></div>
@@ -145,6 +148,6 @@
 <canvas id="fx" aria-hidden="true"></canvas>
 
 <script src="vendor/peerjs.min.js"></script>
-<script type="module" src="js/main.js?v=2"></script>
+<script type="module" src="js/main.js?v=3"></script>
 </body>
 </html>

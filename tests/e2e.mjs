@@ -36,6 +36,7 @@ await wrong.getByText('Raum nicht gefunden').waitFor({ timeout: 20000 }); await 
 for (let i = 1; i < N; i++) { const p = await open(i, base + '&raum=' + code); await p.fill('#nameInput', NAMES[i]); await p.click('#joinBtn'); await p.waitForSelector('#lobby:not([hidden])', { timeout: 20000 }); pages.push(p); }
 await host.waitForFunction((n) => document.querySelectorAll('#lobbyPlayers li').length === n, N);
 if (MODE === 'klassisch') await host.click('text=Klassisch');
+await host.fill('[name=rebuys]', '0'); await host.locator('[name=rebuys]').blur();
 if (process.env.CHIPS) { await host.fill('[name=startChips]', process.env.CHIPS); await host.locator('[name=startChips]').blur(); }
 await host.screenshot({ path: join(shots, '04-lobby.png'), fullPage: true }); await shot(pages[1], '05-lobby-gast');
 await host.click('#startBtn');

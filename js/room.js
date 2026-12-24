@@ -1,14 +1,18 @@
 // Der Raum auf dem Gerät des Hosts: Mitglieder, Ablauf, Zeit, Speichern.
 // Kennt weder PeerJS noch DOM. Verbindungen sind Objekte mit send(obj) und close().
-import * as E from './engine.js';
-import { revealPlan } from './timing.js';
+import * as E from './engine.js?v=3';
+import { revealPlan } from './timing.js?v=3';
 
 export const MAX_PLAYERS = 10;
 export const AVATARS = ['🦊', '🐙', '🦁', '🐼', '🦉', '🐸', '🦄', '🐯', '🐧', '🦈', '🐨', '🦖', '🐝', '🦩', '🐺', '🤖', '👽', '🤠', '👑', '🎩'];
 
 const FREEZE_GAP = 3000; // Sprung in der Uhr = Tab war weg, Timer standen
 const OFFLINE_GRACE = 25000;
-const RESUME_HOLD = 15000;
+const HOLD = 35000; // Zeit, in der sich nach einem Ausfall alle wiederfinden
+const REBUY_WAIT = 15000;
+
+/** Kurze Kennung einer Frage, damit die Liste gespielter Fragen klein bleibt. */
+const qid = (text) => { let h = 5381; for (const c of text) h = (h * 33 + c.codePointAt(0)) >>> 0; return h.toString(36); };
 
 export class Room {
   constructor({ code, questions = [], custom = [], rng = Math.random, now = Date.now, onSave = () => {}, seen = [] }) {
@@ -22,6 +26,7 @@ export class Room {
     this.seen = seen;
     this.paused = false;
     this.hold = 0;
+    this.base = 1; // so viele waren zuletzt gemeinsam verbunden
     this.remaining = 0;
     this.total = 0;
     this.conns = new Map(); // Verbindung -> Mitglieds-ID
@@ -32,16 +37,63 @@ export class Room {
   // ---------- Speichern ----------
   snapshot() {
     const { code, custom, settings, nextId, banned, game, used, paused, remaining, total, key } = this;
-    return { v: 1, code, custom, settings, nextId, banned, game, used, paused, remaining, total, key,
+    return { v: 2, code, custom, settings, nextId, banned, game, used, paused, remaining, total, key,
       members: this.members.map(({ id, token, name, avatar, isHost, connected }) => ({ id, token, name, avatar, isHost, connected })) };
   }
 
   static restore(data, opts) {
     const r = new Room({ ...opts, code: data.code });
     for (const k of ['custom', 'settings', 'nextId', 'banned', 'game', 'used', 'paused', 'remaining', 'total', 'key']) r[k] = data[k];
+    r.settings = E.cleanSettings(r.settings);
     r.members = data.members.map((m) => ({ ...m, connected: false, awaited: m.connected && !m.isHost, offlineSince: r.now() }));
-    if (r.running() && r.members.some((m) => m.awaited)) r.hold = RESUME_HOLD;
+    if (r.running() && r.members.some((m) => m.awaited)) r.hold = HOLD;
+    r.base = data.members.filter((m) => m.connected).length || 1;
     return r;
+  }
+
+  /**
+   * Sicherung für den Fall, dass der Host verschwindet. Geht an alle Mitspieler und enthält deshalb
+   * nichts Geheimes: Die laufende Runde ist darin zurückgesetzt (Einsätze zurück, keine Schätzungen, keine Lösung).
+   */
+  backup() {
+    const s = JSON.parse(JSON.stringify(this.snapshot()));
+    if (s.game) {
+      const open = s.game.phase === 'guess' || s.game.phase === 'bet';
+      if (open) {
+        E.voidHand(s.game);
+        s.game.question = null; s.game.result = null;
+        for (const p of s.game.players) p.guess = null;
+      }
+      s.redo = open;
+    }
+    s.custom = [];
+    return s;
+  }
+
+  /** Aus der Sicherung weiterspielen, id ist der neue Host. */
+  static takeOver(data, id, opts) {
+    const d = JSON.parse(JSON.stringify(data));
+    const before = d.members.filter((m) => m.connected).length;
+    const old = d.members.find((m) => m.isHost);
+    if (old) old.connected = false;
+    for (const m of d.members) m.isHost = m.id === id;
+    const r = Room.restore({ ...d, code: opts.code, paused: false }, opts);
+    r.base = before; r.claim = true; r.hostGone = !!opts.hostGone; r.hold = HOLD;
+    if (r.running()) {
+      if (d.redo) r.nextHand(true); else if (r.game.phase === 'reveal') r.advanceReveal();
+    }
+    return r;
+  }
+
+  /** Der Host geht absichtlich. Liefert die Sicherung für den Nachfolger. */
+  resign() {
+    const m = this.members.find((x) => x.isHost);
+    if (m) {
+      this.members = this.members.filter((x) => x !== m);
+      if (this.game) (this.game.names ||= {})[m.id] = { name: m.name, avatar: m.avatar };
+      if (this.running()) E.removePlayer(this.game, m.id);
+    }
+    return this.backup();
   }
 
   // ---------- Verbindungen ----------
@@ -51,6 +103,7 @@ export class Room {
     const m = this.memberOf(conn);
     if (!m) return;
     if (msg.t === 'leave') return this.remove(m.id, 'left');
+    if (msg.t === 'rebuy' || msg.t === 'norebuy') return this.rebuy(conn, m, msg.t === 'rebuy');
     if (msg.t !== 'guess' && msg.t !== 'act') return;
     const g = this.game;
     let res;
@@ -88,15 +141,66 @@ export class Room {
     }
     this.conns.set(conn, m.id);
     m.connected = true; m.awaited = false; m.offlineSince = null;
-    if (this.hold > 0 && !this.members.some((x) => x.awaited)) this.hold = 0;
+    this.checkClaim();
+    if (!this.claim) this.release();
     this.changed();
   }
+
+  online() { return this.members.filter((m) => m.connected).length; }
+
+  /**
+   * Ein Nachfolger wird erst wirklich Host, wenn ihm die Mehrheit folgt oder der alte Host
+   * nachweislich weg ist. Sonst könnten nach einer Netzstörung zwei Runden parallel laufen.
+   */
+  checkClaim() {
+    if (!this.claim || this.online() < 2 || !(this.hostGone || this.online() * 2 > this.base)) return;
+    this.claim = false; this.base = this.online();
+  }
+
+  /** Anhalten beenden, sobald alle Erwarteten wieder da sind. */
+  release(force = false) {
+    const on = this.online();
+    if (force || !this.members.some((m) => m.awaited)) {
+      if (this.hold > 0) { this.hold = 0; for (const m of this.members) m.awaited = false; this.base = on; }
+      this.base = Math.max(this.base, on);
+    }
+  }
+
+  /** Gegenstück: Hat der Host selbst die Mehrheit verloren, hält er an, statt allein weiterzuspielen. */
+  checkQuorum() {
+    if (this.claim || this.hold > 0 || this.online() * 2 >= this.base) return;
+    this.hold = HOLD;
+  }
+
+  /** Nach dem Aufwachen: Erst weiterspielen, wenn sich die Mitspieler neu gemeldet haben. */
+  suspend() {
+    for (const [conn, id] of [...this.conns]) {
+      const m = this.members.find((x) => x.id === id);
+      if (!m || m.isHost) continue;
+      this.conns.delete(conn); conn.send({ t: 'bye' });
+      m.connected = false; m.awaited = true; m.offlineSince = this.now();
+    }
+    if (this.running() && this.members.some((m) => m.awaited)) this.hold = HOLD;
+    this.changed();
+  }
+
+  rebuy(conn, m, yes) {
+    if (!this.running()) return;
+    const res = yes ? E.rebuy(this.game, m.id) : E.declineRebuy(this.game, m.id);
+    if (!res.ok) conn.send({ t: 'toast', text: res.error, bad: true });
+    else if (yes) this.toast(`${m.name} kauft sich neu ein.`);
+    if (this.game.rebuyWait && !this.waitingForRebuy()) this.advanceReveal();
+    this.changed();
+  }
+
+  waitingForRebuy() { return E.undecided(this.game).some((id) => this.members.find((m) => m.id === id)?.connected); }
 
   disconnect(conn) {
     const m = this.memberOf(conn);
     this.conns.delete(conn);
     if (!m) return;
-    m.connected = false; m.offlineSince = this.now();
+    m.connected = false; m.offlineSince = this.now(); m.awaited = this.running();
+    this.checkQuorum();
     this.changed();
   }
 
@@ -132,7 +236,7 @@ export class Room {
     // Wer in der Lobby offline ist, spielt nicht mit und kann später zuschauen.
     this.game = E.createGame({ playerIds: ids, settings: this.settings, dealerIndex: Math.floor(this.rng() * ids.length) });
     this.used = [];
-    this.paused = false; this.hold = 0;
+    this.paused = false; this.hold = 0; this.base = this.online();
     this.nextHand();
     this.changed();
     return { ok: true };
@@ -149,17 +253,17 @@ export class Room {
   }
 
   drawQuestion() {
-    const open = (list) => list.filter((q) => !this.used.includes(q.text));
+    const open = (list) => list.filter((q) => !this.used.includes(qid(q.text)));
     const own = open(this.custom);
     let pool = open(this.questions);
     // Fragen aus früheren Partien erst wieder nehmen, wenn alles andere gespielt ist.
-    const fresh = pool.filter((q) => !this.seen.includes(q.text));
+    const fresh = pool.filter((q) => !this.seen.includes(qid(q.text)));
     if (fresh.length) pool = fresh;
     if (own.length && (!pool.length || this.rng() < 0.4)) pool = own;
     if (!pool.length) return null;
     const q = pool[Math.floor(this.rng() * pool.length)];
-    this.used.push(q.text);
-    this.seen.push(q.text);
+    this.used.push(qid(q.text));
+    this.seen.push(qid(q.text));
     return q;
   }
 
@@ -180,7 +284,12 @@ export class Room {
     this.changed();
   }
 
-  advanceReveal() { if (E.proceed(this.game)) this.nextHand(); }
+  advanceReveal() {
+    // Bevor die Partie endet, bekommen Ausgeschiedene noch Zeit für einen Rebuy.
+    if (!this.game.rebuyWait && this.waitingForRebuy()) { this.game.rebuyWait = true; return; }
+    for (const id of E.undecided(this.game)) E.declineRebuy(this.game, id);
+    if (E.proceed(this.game)) this.nextHand();
+  }
 
   remove(id, reason = 'kicked') {
     const m = this.members.find((x) => x.id === id);
@@ -194,7 +303,7 @@ export class Room {
     for (const [conn, cid] of this.conns) {
       if (cid === id) { this.conns.delete(conn); conn.send({ t: 'denied', reason }); }
     }
-    if (this.hold > 0 && !this.members.some((x) => x.awaited)) this.hold = 0;
+    if (!this.claim) { if (!this.hold) this.base = this.online(); this.release(); }
     this.toast(reason === 'kicked' ? `${m.name} wurde entfernt.` : `${m.name} hat das Spiel verlassen.`);
     this.changed();
   }
@@ -216,8 +325,11 @@ export class Room {
     }
     if (!this.running() || this.paused) return;
     if (this.hold > 0) {
+      this.checkClaim();
+      if (this.claim) return;
       this.hold -= dt;
-      if (this.hold <= 0) { this.hold = 0; for (const m of this.members) m.awaited = false; this.changed(); }
+      const enough = this.online() > 1 && this.online() * 2 > this.base && this.hold < HOLD - 10000;
+      if (this.hold <= 0 || enough) { this.release(true); this.changed(); }
       return;
     }
     this.remaining -= dt;
@@ -245,15 +357,24 @@ export class Room {
 
   changed() {
     const g = this.game;
-    const key = g ? `${g.phase}:${g.hand}:${g.phase === 'bet' ? g.turnSeq : ''}` : '';
+    const key = g ? `${g.phase}:${g.hand}:${g.phase === 'bet' ? g.turnSeq : ''}${g.rebuyWait ? 'w' : ''}` : '';
     if (key !== this.key) {
       this.key = key;
       const think = this.settings.thinkSeconds * 1000;
-      this.total = !g ? 0 : g.phase === 'guess' ? think + 1500 : g.phase === 'bet' ? think : g.phase === 'reveal' ? revealPlan(g.result).total : 0;
+      this.total = !g ? 0 : g.phase === 'guess' ? think + 1500 : g.phase === 'bet' ? this.settings.betSeconds * 1000 : g.rebuyWait ? REBUY_WAIT : g.phase === 'reveal' ? revealPlan(g.result).total : 0;
       this.remaining = this.total;
     }
     this.onSave(this);
     for (const [conn, id] of this.conns) conn.send({ t: 'view', v: this.viewFor(id) });
+    const bkey = JSON.stringify([g?.hand, g?.phase === 'reveal' ? 'r' : g?.phase === 'gameover' ? 'e' : '', g?.players.map((p) => p.rebuyPending), this.settings, this.members.map((m) => [m.id, m.name, m.connected])]);
+    const isNew = bkey !== this.backupKey;
+    this.backupKey = bkey;
+    let b;
+    for (const [conn, id] of this.conns) {
+      if (conn.isHost || (!isNew && conn.gotBackup)) continue;
+      conn.gotBackup = true;
+      conn.send({ t: 'backup', b: b ||= this.backup(), you: id });
+    }
   }
 
   toast(text) { for (const conn of this.conns.keys()) conn.send({ t: 'toast', text }); }

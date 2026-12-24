@@ -1,5 +1,5 @@
 // Netzwerk über PeerJS (WebRTC). Kennt keine Spielregeln, reicht nur Nachrichten weiter.
-import { RelayHost, RelayClient } from './relay.js?v=2';
+import { RelayHost, RelayClient } from './relay.js?v=3';
 
 const PREFIX = 'allin-geschaetzt-v1-';
 const PING = 2500;
@@ -7,7 +7,14 @@ const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
 
 export const newCode = () => Array.from(randomBytes(4), (b) => LETTERS[b % LETTERS.length]).join('');
 export const newToken = () => Array.from(randomBytes(16), (b) => b.toString(16).padStart(2, '0')).join('');
-export const normalizeCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+/** Vier Buchstaben, nach einem Host-Wechsel mit angehängter Nummer (BCDF -> BCDF2 -> BCDF3). */
+export const normalizeCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').match(/^[A-Z]{0,4}(?:(?<=[A-Z]{4})\d{1,2})?/)[0];
+export const nextCode = (code, k = 1) => code.slice(0, 4) + (Number(code.slice(4) || 1) + k);
+/** Der Host kennt nur den Fingerabdruck. So kann niemand mit der Sicherung einen fremden Platz übernehmen. */
+export async function fingerprint(token) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('aig:' + token));
+  return Array.from(new Uint8Array(h).slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 function randomBytes(n) { return crypto.getRandomValues(new Uint8Array(n)); }
 
 function peerOptions() {
@@ -67,6 +74,11 @@ export class HostNet {
     }, 2500);
   }
 
+  async deliver(link, msg) {
+    if (msg?.t === 'join') msg = { ...msg, token: await fingerprint(String(msg.token || '').slice(0, 64)) };
+    if (this.links.has(link)) this.room.receive(link, msg);
+  }
+
   /** Gast ohne Direktverbindung: gleiche Behandlung, anderer Transport. */
   acceptRelay(ch) {
     const link = { seen: Date.now(), send: (o) => ch.send(o), close: () => ch.send({ t: 'bye' }) };
@@ -75,7 +87,7 @@ export class HostNet {
     return (msg) => {
       if (!this.links.has(link)) { ch.send({ t: 'bye' }); return; }
       link.seen = Date.now();
-      if (msg?.t === 'bye') link.drop(); else if (msg?.t !== 'ping') this.room.receive(link, msg);
+      if (msg?.t === 'bye') link.drop(); else if (msg?.t !== 'ping') this.deliver(link, msg);
     };
   }
 
@@ -94,7 +106,7 @@ export class HostNet {
       if (msg?.t === 'bye') { drop(); return; }
       // Nach einer langen Pause gilt eine totgeglaubte Verbindung wieder.
       if (!this.links.has(link)) { conn.close(); return; }
-      this.room.receive(link, msg);
+      this.deliver(link, msg);
     });
     conn.on('close', drop);
     conn.on('error', drop);
@@ -177,7 +189,7 @@ export class ClientNet {
       if (!current() || this.linked) return; // Der Vermittlungsserver ist nach dem Verbinden egal.
       startRelay();
       // Kennt der Vermittlungsserver den Raum nicht, bekommt der Ersatzweg noch eine kurze Chance.
-      if (e.type === 'peer-unavailable') { why = 'noroom'; failSoon(5000); }
+      if (e.type === 'peer-unavailable') { why = 'noroom'; failSoon(4000); }
     });
   }
 
@@ -186,9 +198,10 @@ export class ClientNet {
   failed(reason) {
     clearTimeout(this.deadline);
     this.attempt++;
+    const silent = this.linked ? Date.now() - this.seen : 0;
     this.drop();
     if (!this.established) { this.close(); this.onFail(reason); return; }
-    this.onLost();
+    this.onLost(reason, silent);
     clearTimeout(this.again);
     this.again = setTimeout(() => this.connect(), 1500);
   }

@@ -29,7 +29,7 @@ function setup(n, settings) {
 }
 
 for (const n of [2, 3, 10]) test(`Ganze Partie über Nachrichten mit ${n} Bots`, () => {
-  const { room, conns, run, rng } = setup(n, { mode: n === 3 ? 'klassisch' : 'schnell' });
+  const { room, conns, run, rng } = setup(n, { rebuys: 0, mode: n === 3 ? 'klassisch' : 'schnell' });
   assert.ok(room.start().ok);
   let guard = 0;
   while (room.running()) {
@@ -94,4 +94,55 @@ test('Kaputte Nachrichten richten nichts an', () => {
   const { room, conns } = setup(2); room.start();
   for (const m of [null, 5, 'x', {}, { t: 'guess', hand: 1 }, { t: 'guess', hand: 1, value: 'abc' }, { t: 'guess', hand: 1, value: Infinity }, { t: 'act', turnSeq: 1, type: '__proto__' }, { t: 'join' }]) room.receive(conns[1], m);
   assert.equal(room.game.phase, 'guess'); assert.equal(room.game.players[1].guess, null);
+});
+
+test('Setzen dauert höchstens 10 Sekunden', () => {
+  const { room, conns, run } = setup(2); room.start();
+  for (const c of conns) room.receive(c, { t: 'guess', hand: 1, value: 5 });
+  const seq = room.game.turnSeq; run(9500); assert.equal(room.game.turnSeq, seq); run(750); assert.notEqual(room.game.turnSeq, seq);
+});
+
+test('Sicherung enthält nichts Geheimes, der Nachfolger spielt weiter', () => {
+  const { room, conns, clock } = setup(3); room.addQuestion({ text: 'Eigene?', answer: 987654, unit: 'x', category: 'c', hints: ['a', 'b'], explanation: '' });
+  room.start(); room.receive(conns[1], { t: 'guess', hand: 1, value: 31337 });
+  const answer = room.game.question.answer;
+  const { b, you } = conns[2].inbox.filter((m) => m.t === 'backup').at(-1);
+  const s = JSON.stringify(b); assert.ok(!s.includes('31337') && !s.includes('987654') && !s.includes('"answer"'), String(answer)); assert.ok(s.length < 15000);
+  assert.equal(b.game.players.reduce((n, p) => n + p.chips, 0), 3000);
+  const r = Room.takeOver(b, you, { code: 'TEST2', questions, now: () => clock.t });
+  const mk = (i) => { const c = { isHost: i === 2, inbox: [], send(m) { if (m.t === 'view') this.view = m.v; }, close() {} }; r.receive(c, { t: 'join', token: 'token-number-' + i, resume: true, name: 'x' }); return c; };
+  const me = mk(2); for (let i = 0; i < 200; i++) { clock.t += 250; r.tick(); }
+  assert.equal(me.view.hold, true); assert.equal(r.game.phase, 'guess');
+  const other = mk(1); assert.equal(other.view.hold, false); assert.equal(other.view.hostId, you); assert.equal(r.game.round, 1); assert.equal(chipTotal(r.game), 3000);
+  const back = mk(0); assert.equal(back.view.you, 'p1'); assert.equal(r.members.length, 3);
+});
+
+test('Letzter Rebuy hält das Partie-Ende auf', () => {
+  const { room, conns, run } = setup(2, { rebuys: 1 }); room.start();
+  const allin = () => { const g = room.game; const a = g.question.answer; room.receive(conns[0], { t: 'guess', hand: g.hand, value: a }); room.receive(conns[1], { t: 'guess', hand: g.hand, value: a + 5 }); while (room.game.phase === 'bet') { const c = conns.find((x) => x.view.game.legal); room.receive(c, { t: 'act', turnSeq: g.turnSeq, type: 'allin' }); } };
+  allin(); room.next(); assert.equal(room.game.rebuyWait, true); run(14000); assert.equal(room.game.phase, 'reveal');
+  room.receive(conns[1], { t: 'rebuy' }); assert.equal(room.game.phase, 'guess'); assert.equal(chipTotal(room.game), 3000);
+  room.game.players[0].chips += 0; allin(); room.next(); if (room.running()) allin();
+  while (room.running()) { if (room.game.phase === 'guess') allin(); else run(1000); }
+  assert.equal(room.game.players[0].place, 1);
+});
+
+test('Nie zwei Hosts: Nachfolger braucht Mehrheit, Host ohne Mehrheit hält an', () => {
+  const { room, conns, run, clock } = setup(5); room.start();
+  const { b, you } = conns[3].inbox.filter((m) => m.t === 'backup').at(-1);
+  const r = Room.takeOver(b, you, { code: 'TEST2', questions, now: () => clock.t });
+  const mk = (i) => r.receive({ isHost: i === 3, send() {}, close() {} }, { t: 'join', token: 'token-number-' + i, resume: true, name: 'x' });
+  mk(3); mk(4); assert.equal(r.claim, true); // 2 von 5
+  room.disconnect(conns[3]); room.disconnect(conns[4]); assert.equal(room.hold, 0); // alter Host hat noch 3 von 5
+  mk(2); assert.equal(r.claim, false); // 3 von 5: übernimmt
+  room.disconnect(conns[2]); assert.ok(room.hold > 0); // alter Host steht im selben Moment
+  const left = room.remaining; run(5000); assert.equal(room.remaining, left);
+});
+
+test('Host ist nachweislich weg: ein Mitspieler genügt', () => {
+  const { conns, room, clock } = setup(5); room.start();
+  const { b, you } = conns[3].inbox.filter((m) => m.t === 'backup').at(-1);
+  const r = Room.takeOver(b, you, { code: 'TEST2', questions, hostGone: true, now: () => clock.t });
+  const mk = (i) => r.receive({ isHost: i === 3, send() {}, close() {} }, { t: 'join', token: 'token-number-' + i, resume: true, name: 'x' });
+  mk(3); assert.equal(r.claim, true); mk(4); assert.equal(r.claim, false);
 });

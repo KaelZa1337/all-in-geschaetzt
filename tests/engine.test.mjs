@@ -209,6 +209,56 @@ test('Deutsche Zahleneingabe', () => {
   assert.equal(formatValue(1969, 'Jahr'), '1969'); assert.equal(formatValue(2962, 'm'), '2.962\u00a0m');
 });
 
+test('Rebuy: neues Startkapital, Chipsumme, Limit, Platzierung', () => {
+  const g = game(3, { chips: [100, 100, 1000], settings: { rebuys: 1 }, guesses: [1, 2, 100] });
+  go(g, 'p1', 'allin'); go(g, 'p2', 'allin'); go(g, 'p3', 'call');
+  assert.deepEqual(E.undecided(g), ['p1', 'p2']);
+  assert.equal(E.rebuy(g, 'p3').ok, false);
+  assert.ok(E.rebuy(g, 'p1').ok); assert.equal(E.rebuy(g, 'p1').ok, false);
+  assert.equal(E.proceed(g), true);
+  const before = E.chipTotal(g);
+  E.startHand(g, Q);
+  assert.equal(E.chipTotal(g), before + 1000); assert.equal(g.players[0].inHand, true); assert.equal(g.players[1].inHand, false);
+  assert.equal(E.rebuy(g, 'p2').ok, false, 'nicht während der Runde');
+  E.submitGuess(g, 'p1', 1); E.submitGuess(g, 'p3', 100);
+  E.act(g, turn(g), { type: 'allin' }); E.act(g, turn(g), { type: 'call' });
+  assert.equal(E.rebuy(g, 'p1').ok, false); E.declineRebuy(g, 'p2');
+  assert.deepEqual(E.undecided(g), []); assert.equal(E.proceed(g), false);
+  assert.deepEqual(g.players.map((p) => p.place), [2, 3, 1]);
+});
+
+test('Rebuy nur in den ersten Runden', () => {
+  for (const [round, okay] of [[10, true], [11, false]]) {
+    const g = game(2, { chips: [100, 1000], guesses: [1, 100] }); g.round = round;
+    while (g.phase === 'bet') E.act(g, turn(g), { type: 'allin' });
+    assert.equal(E.rebuy(g, 'p1').ok, okay);
+  }
+});
+
+test('1000 Bot-Partien mit Rebuys: Chips entstehen nur durch Rebuys', () => {
+  let bought = 0;
+  for (let seed = 1; seed <= 1000; seed++) {
+    const r = rng(seed * 31); const n = 2 + (seed % 9);
+    const g = E.createGame({ playerIds: ids(n), settings: { rebuys: 1 + (seed % 2) } });
+    const check = () => assert.equal(E.chipTotal(g), n * 1000 + 1000 * g.players.reduce((a, p) => a + p.rebuys, 0));
+    for (let h = 0; ; h++) {
+      assert.ok(h < 5000);
+      E.startHand(g, Q); check();
+      if (r() < 0.05) { E.voidHand(g); check(); E.startHand(g, Q, { redo: true }); check(); }
+      for (const p of g.players) if (p.inHand && g.phase === 'guess') E.submitGuess(g, p.id, Math.floor(r() * 200));
+      E.closeGuessing(g);
+      while (g.phase === 'bet') { const x = r(); const la = E.legalActions(g, turn(g)); E.act(g, turn(g), { type: x < 0.2 ? 'allin' : la.canCheck ? 'check' : x < 0.4 ? 'fold' : 'call' }); check(); }
+      for (const p of g.players) if (r() < 0.7) E.rebuy(g, p.id);
+      check();
+      if (!E.proceed(g)) break;
+    }
+    for (const p of g.players) assert.ok(p.rebuys <= g.settings.rebuys);
+    bought += g.players.reduce((a, p) => a + p.rebuys, 0);
+    assert.deepEqual(g.players.map((p) => p.place).sort((a, b) => a - b), ids(n).map((_, i) => i + 1));
+  }
+  assert.ok(bought > 500);
+});
+
 // ---------- Bot-Partien ----------
 function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; }; }
 function playOut(n, seed, mode, removals = false) {

@@ -4,7 +4,7 @@
 const BLIND_STEPS = [1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128];
 
 export const DEFAULT_SETTINGS = {
-  startChips: 1000, smallBlind: 10, bigBlind: 20, blindEvery: 5, thinkSeconds: 45, mode: 'schnell',
+  startChips: 1000, smallBlind: 10, bigBlind: 20, blindEvery: 5, thinkSeconds: 45, betSeconds: 10, rebuys: 1, rebuyRounds: 10, mode: 'schnell',
 };
 
 export function cleanSettings(raw = {}) {
@@ -21,6 +21,9 @@ export function cleanSettings(raw = {}) {
     bigBlind: int(raw.bigBlind, smallBlind, Math.floor(startChips / 2), smallBlind * 2),
     blindEvery: int(raw.blindEvery, 0, 50, d.blindEvery),
     thinkSeconds: int(raw.thinkSeconds, 10, 300, d.thinkSeconds),
+    betSeconds: int(raw.betSeconds, 5, 120, d.betSeconds),
+    rebuys: int(raw.rebuys, 0, 50, d.rebuys),
+    rebuyRounds: int(raw.rebuyRounds, 1, 200, d.rebuyRounds),
     mode: raw.mode === 'klassisch' ? 'klassisch' : 'schnell',
   };
 }
@@ -41,9 +44,10 @@ export function createGame({ playerIds, settings, dealerIndex = 0 }) {
     dealer: -1, firstDealer: dealerIndex % playerIds.length, sbIdx: -1, bbIdx: -1, prevBB: -1,
     sb: s.smallBlind, bb: s.bigBlind,
     street: 0, currentBet: 0, minRaise: 0, turn: -1,
-    question: null, result: null, removedChips: 0,
+    question: null, result: null, removedChips: 0, outCount: 0, rebuyWait: false,
     players: playerIds.map((id) => ({
-      id, chips: s.startChips, out: false, place: null, removed: false,
+      id, chips: s.startChips, out: false, outAt: 0, place: null, removed: false,
+      rebuys: 0, rebuyPending: false, declined: false,
       inHand: false, folded: false, guess: null, bet: 0, total: 0, startChips: 0,
       acted: false, actedAt: 0, last: null,
       stats: { hands: 0, won: 0, bluffs: 0, biggestPot: 0, allIns: 0, folds: 0, exact: 0, best: null, peak: s.startChips },
@@ -68,7 +72,7 @@ function nextIdx(g, from, test) {
 
 export const potOf = (g) => g.players.reduce((sum, p) => sum + p.total, 0);
 
-/** Alle Chips im Spiel. Bleibt über die ganze Partie konstant. */
+/** Alle Chips im Spiel. Bleibt konstant, nur ein Rebuy bringt neue Chips. */
 export function chipTotal(g) {
   const inPot = g.phase === 'guess' || g.phase === 'bet' ? potOf(g) : 0;
   return g.players.reduce((sum, p) => sum + p.chips, 0) + inPot + g.removedChips;
@@ -83,6 +87,12 @@ function put(p, amount) {
 // ---------- Runde starten ----------
 /** redo = true: gleiche Runde mit neuer Frage wiederholen (Button bleibt). */
 export function startHand(g, question, { redo = false } = {}) {
+  for (const p of g.players) {
+    if (!p.rebuyPending) continue;
+    Object.assign(p, { rebuyPending: false, declined: false, out: false, place: null, chips: g.settings.startChips });
+    p.rebuys++;
+  }
+  g.rebuyWait = false;
   if (alive(g).length < 2) throw new Error('Zu wenige Spieler');
   g.hand++;
   const keep = redo && g.dealer >= 0 && !g.players[g.dealer].out;
@@ -292,7 +302,7 @@ function settleShowdown(g) {
   for (const p of inPlay) {
     const rel = dev[p.id] / Math.max(1e-9, Math.abs(answer));
     if (dev[p.id] === 0) p.stats.exact++;
-    if (!p.stats.best || rel < p.stats.best.rel) p.stats.best = { rel, guess: p.guess, answer, unit: g.question.unit, text: g.question.text };
+    if (!p.stats.best || rel < p.stats.best.rel) p.stats.best = { rel, guess: p.guess, answer, unit: g.question.unit };
   }
   finish(g, {
     kind: 'showdown', order, pots, refunds, won, dev,
@@ -345,27 +355,50 @@ function cashOutRemoved(g, p) { g.removedChips += p.chips; p.chips = 0; }
 
 function eliminate(g) {
   const gone = g.players.filter((p) => !p.out && p.chips === 0).sort((a, b) => a.startChips - b.startChips);
-  let left = alive(g).length;
-  for (const p of gone) { p.out = true; p.place = left--; }
+  for (const p of gone) { p.out = true; p.outAt = ++g.outCount; }
   return gone.map((p) => p.id);
 }
 
 /** Nach dem Aufdecken: true, wenn die Partie weitergeht. */
 export function proceed(g) {
   if (g.phase !== 'reveal') return g.phase !== 'gameover';
-  const rest = alive(g);
-  if (rest.length > 1) return true;
-  if (rest[0]) rest[0].place = 1;
+  if (playersNext(g) > 1) return true;
+  rank(g);
   g.phase = 'gameover';
   return false;
+}
+
+/** Wer als Letzter ausgeschieden ist, steht am weitesten vorn. */
+function rank(g) {
+  const rest = alive(g).sort((a, b) => b.chips - a.chips);
+  rest.forEach((p, i) => { p.place = i > 0 && rest[i - 1].chips === p.chips ? rest[i - 1].place : i + 1; });
+  g.players.filter((p) => p.out).sort((a, b) => b.outAt - a.outAt).forEach((p, i) => { p.place = rest.length + i + 1; });
+}
+
+// ---------- Rebuy ----------
+const playersNext = (g) => g.players.filter((p) => !p.out || p.rebuyPending).length;
+/** Nur zwischen zwei Runden, nur ohne Chips, nur in den ersten Runden und nur begrenzt oft. */
+export const canRebuy = (g, p) => g.phase === 'reveal' && p.out && p.chips === 0 && !p.removed && !p.rebuyPending
+  && p.rebuys < g.settings.rebuys && g.round <= g.settings.rebuyRounds;
+
+/** Neues Startkapital ab der nächsten Runde. */
+export function rebuy(g, id) {
+  const p = find(g, id);
+  if (!p || !canRebuy(g, p)) return fail('Ein Rebuy ist gerade nicht möglich.');
+  p.rebuyPending = true; p.declined = false;
+  return ok();
+}
+export function declineRebuy(g, id) { const p = find(g, id); if (p?.out) p.declined = true; return ok(); }
+
+/** Wer darf noch über einen Rebuy nachdenken? */
+export function undecided(g) {
+  return g.players.filter((p) => canRebuy(g, p) && !p.declined).map((p) => p.id);
 }
 
 /** Vorzeitiges Ende: Rangfolge nach Chips. Offene Einsätze gehen vorher zurück. */
 export function endByChips(g) {
   if (g.phase === 'guess' || g.phase === 'bet') voidHand(g);
-  alive(g).sort((a, b) => b.chips - a.chips).forEach((p, i, arr) => {
-    p.place = i > 0 && arr[i - 1].chips === p.chips ? arr[i - 1].place : i + 1;
-  });
+  rank(g);
   g.phase = 'gameover';
 }
 
@@ -382,7 +415,7 @@ export function voidHand(g) {
 export function removePlayer(g, id) {
   const p = find(g, id);
   if (!p || p.removed) return;
-  p.removed = true;
+  p.removed = true; p.rebuyPending = false;
   if (p.out || g.phase === 'gameover') return;
   if (g.phase !== 'guess' && g.phase !== 'bet') {
     cashOutRemoved(g, p);
@@ -409,6 +442,7 @@ export function viewFor(g, id) {
     phase: g.phase, hand: g.hand, round: g.round, turnSeq: g.turnSeq,
     sb: g.sb, bb: g.bb,
     nextBlindIn: g.settings.blindEvery > 0 ? g.settings.blindEvery - ((g.round - 1) % g.settings.blindEvery) : null,
+    rebuyWait: g.rebuyWait, undecided: undecided(g),
     street: g.street, streets: lastStreet(g) + 1,
     pot: open ? g.result.pot : potOf(g), currentBet: g.currentBet,
     dealerId: g.players[g.dealer]?.id ?? null,
@@ -416,6 +450,7 @@ export function viewFor(g, id) {
     players: g.players.map((p) => ({
       id: p.id, chips: p.chips, bet: p.bet, total: p.total, inHand: p.inHand, folded: p.folded,
       out: p.out, place: p.place, removed: p.removed, last: p.last,
+      rebuys: p.rebuys, rebuyPending: p.rebuyPending, declined: p.declined, rebuysLeft: canRebuy(g, p) ? g.settings.rebuys - p.rebuys : 0,
       guessed: p.guess !== null, allIn: p.inHand && !p.folded && p.chips === 0 && !open,
       ...(g.phase === 'gameover' ? { stats: p.stats } : {}),
     })),
