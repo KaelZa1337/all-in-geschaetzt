@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>ALL-IN GESCHÄTZT</title>
+<meta name="description" content="Schätzquiz trifft Poker. Für 2 bis 10 Spieler, direkt im Browser, nur mit Spielgeld.">
+<meta property="og:title" content="ALL-IN GESCHÄTZT">
+<meta property="og:description" content="Schätzquiz trifft Poker. Komm an den Tisch!">
+<meta name="theme-color" content="#0a1024">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/limelight-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<noscript><p style="padding:2rem">Bitte JavaScript einschalten, um zu spielen.</p></noscript>
+
+<main id="home" class="screen" hidden>
+  <div class="hero">
+    <div class="suits" aria-hidden="true"><i>?</i><i>♠</i><i>≈</i><i>♦</i><i>?</i></div>
+    <h1>ALL-IN<br>GESCHÄTZT</h1>
+    <p>Schätzquiz trifft Poker. Für 2 bis 10 Spieler.</p>
+  </div>
+  <div class="stackv narrow">
+    <button id="btnResume" class="btn gold" hidden></button>
+    <button id="btnCreate" class="btn gold">Spiel erstellen</button>
+    <form id="codeForm" class="coderow">
+      <label class="sr" for="codeInput">Raumcode</label>
+      <input id="codeInput" placeholder="CODE" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <button class="btn">Beitreten</button>
+    </form>
+    <button id="btnRules" class="btn link">So geht’s</button>
+    <p class="fine">Nur Spielgeld. Es gibt nichts zu gewinnen außer Ruhm.</p>
+  </div>
+</main>
+
+<main id="join" class="screen" hidden>
+  <form id="joinForm" class="stackv narrow">
+    <h2 id="joinTitle"></h2>
+    <label class="field">Dein Name
+      <input id="nameInput" maxlength="14" autocomplete="nickname" enterkeyhint="go" required>
+    </label>
+    <div class="field"><span id="avaLabel">Dein Avatar</span><div id="avatars" role="radiogroup" aria-labelledby="avaLabel"></div></div>
+    <button id="joinBtn" class="btn gold"></button>
+    <button type="button" id="joinBack" class="btn link">Zurück</button>
+  </form>
+</main>
+
+<main id="lobby" class="screen" hidden>
+  <div class="lobbygrid">
+    <section class="panelbox invite">
+      <p class="over">Raumcode</p>
+      <p id="lobbyCode" class="bigcode"></p>
+      <div id="qr" role="img" aria-label="QR-Code mit dem Einladungslink"></div>
+      <div class="row2">
+        <a id="waBtn" class="btn green" target="_blank" rel="noopener">WhatsApp</a>
+        <button id="shareBtn" class="btn">Link teilen</button>
+      </div>
+    </section>
+    <section class="panelbox">
+      <h2>Am Tisch <span id="lobbyCount" class="count"></span></h2>
+      <ul id="lobbyPlayers"></ul>
+    </section>
+    <section class="panelbox" id="settingsBox">
+      <h2>Einstellungen</h2>
+      <form id="settingsForm">
+        <fieldset class="seg">
+          <legend>Modus</legend>
+          <label><input type="radio" name="mode" value="schnell"><span><b>Schnell</b>eine Setzrunde</span></label>
+          <label><input type="radio" name="mode" value="klassisch"><span><b>Klassisch</b>drei Setzrunden, zwei Hinweise</span></label>
+        </fieldset>
+        <div class="grid2">
+          <label class="field">Startkapital<input name="startChips" type="number" inputmode="numeric" min="50"></label>
+          <label class="field">Bedenkzeit (Sekunden)<input name="thinkSeconds" type="number" inputmode="numeric" min="10" max="300"></label>
+          <label class="field">Small Blind<input name="smallBlind" type="number" inputmode="numeric" min="1"></label>
+          <label class="field">Big Blind<input name="bigBlind" type="number" inputmode="numeric" min="1"></label>
+        </div>
+        <label class="field">Blinds steigen alle … Runden (0 = nie)<input name="blindEvery" type="number" inputmode="numeric" min="0" max="50"></label>
+      </form>
+      <button id="customBtn" class="btn small"></button>
+    </section>
+    <section class="panelbox" id="summaryBox"><h2>Einstellungen</h2><p id="summary"></p></section>
+  </div>
+  <div class="lobbyfoot">
+    <p id="hostWarn" class="warn">Du bist der Host: Lass diesen Tab während der ganzen Partie offen und im Vordergrund. Sonst steht das Spiel für alle still.</p>
+    <button id="startBtn" class="btn gold"></button>
+    <p id="waitStart" class="fine"></p>
+    <div class="row2"><button class="btn link" data-open="rules">So geht’s</button><button id="lobbyLeave" class="btn link">Raum verlassen</button></div>
+  </div>
+</main>
+
+<main id="game" hidden>
+  <header id="topbar">
+    <div><b id="tRound"></b><span id="tBlinds"></span></div>
+    <button id="muteBtn" class="icon"></button>
+    <button id="menuBtn" class="icon" aria-label="Menü">☰</button>
+  </header>
+  <div id="stage">
+    <div id="felt"></div>
+    <div id="seats"></div>
+    <div id="pot"><span class="chipdot"></span><b id="potVal"></b></div>
+    <div id="qcard" class="back">
+      <div class="inner">
+        <div class="face front"><p class="cat"></p><p class="q"></p><p class="unit"></p><ul class="hints"></ul><p class="more">Hinweise: antippen</p></div>
+        <div class="face rear" aria-hidden="true"><span>?</span></div>
+      </div>
+    </div>
+    <div id="guessers"></div>
+    <div id="reveal" hidden>
+      <p class="rq"></p>
+      <div class="sol"><span class="lbl">Lösung</span><b id="solVal">?</b></div>
+      <div id="line"></div>
+    </div>
+    <div id="splash" aria-live="polite"></div>
+  </div>
+  <footer id="panel">
+    <div id="tbar"><i></i></div>
+    <div id="strip">
+      <div><span>Deine Chips</span><b id="sChips"></b></div>
+      <div><span>Pot</span><b id="sPot"></b></div>
+      <div><span>Deine Schätzung</span><b id="sGuess"></b></div>
+    </div>
+    <div id="controls"></div>
+  </footer>
+</main>
+
+<main id="end" class="screen" hidden>
+  <h2 class="endtitle">Und der Sieg geht an</h2>
+  <div id="podium"></div>
+  <div id="awards"></div>
+  <div class="panelbox"><table id="stats"></table></div>
+  <div class="stackv narrow">
+    <button id="againBtn" class="btn gold">Nochmal spielen</button>
+    <p id="againWait" class="fine">Der Host kann gleich eine neue Partie starten. Bleib einfach hier.</p>
+    <button id="endLeave" class="btn link">Raum verlassen</button>
+  </div>
+</main>
+
+<div id="veil" hidden role="alertdialog" aria-live="assertive"><div><div class="spin"></div><h2></h2><p></p><div class="stackv"></div></div></div>
+<div id="sheet" hidden><div class="sheetbox" role="dialog" aria-modal="true"><button class="icon close" aria-label="Schließen">✕</button><div class="body"></div></div></div>
+<div id="toasts" aria-live="polite"></div>
+<canvas id="fx" aria-hidden="true"></canvas>
+
+<script src="vendor/peerjs.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
