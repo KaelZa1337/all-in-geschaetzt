@@ -1,4 +1,4 @@
-// Browsertest für Host-Wechsel und Rebuy: node tests/host-wechsel.mjs tab|schlaf|geht|rebuy
+// Browsertest für Host-Wechsel und Rebuy: node tests/host-wechsel.mjs tab|schlaf|geht|rebuy|zeit
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -20,28 +20,35 @@ const isHost = async (p) => { await p.click('#menuBtn'); const r = !!(await p.$(
 const guess = async (p, v) => { await p.waitForSelector('#guessInput', { timeout: 9000 }); await p.fill('#guessInput', String(v)); await p.click('.gin .btn'); };
 const chips = async (p) => { const n = (s) => Number(s.replace(/\D/g, '') || 0); const a = await p.$$eval('.seat:not(.out) .ch', (l) => l.map((x) => x.textContent)); return a.reduce((x, s) => x + n(s), 0) + n(await p.textContent('#sPot')); };
 try {
-  const N = { rebuy: 2, schlaf: 4 }[what] || 4; const ps = [];
+  const N = { rebuy: 2, zeit: 3 }[what] || 4; const ps = [];
   for (let i = 0; i < N; i++) ps.push(await mk('S' + i));
   const [h, a, b, c] = ps;
   await h.goto(url); await h.click('#btnCreate'); await h.fill('#nameInput', 'Host'); await h.click('#joinBtn'); await h.waitForSelector('#lobby:not([hidden])'); const code = await h.textContent('#lobbyCode');
   for (const [i, p] of ps.entries()) if (i) { await p.goto(`${url}&raum=${code}`); await p.fill('#nameInput', 'Gast' + i); await p.click('#joinBtn'); await p.waitForSelector('#lobby:not([hidden])'); }
   if (process.env.SHOTS) await h.screenshot({ path: join(process.env.SHOTS, what + '-lobby.png'), fullPage: true });
+  if (what === 'rebuy') { await h.fill('[name=startChips]', '100'); await h.check('[name=ante][value="100"]', { force: true }); }
   await h.click('#startBtn'); await Promise.all(ps.map(open));
   await Promise.all(ps.map((p, i) => guess(p, 100 + i)));
   if (what === 'rebuy') {
-    const allin = async () => { for (let i = 0; i < 2; i++) for (const p of ps) { const x = await p.$('.quick .ai'); if (x) { await x.click(); await p.click('[data-a=raise]'); } else if (await p.$('[data-a=call]')) await p.click('[data-a=call]'); await wait(300); } };
-    await allin(); await h.waitForSelector('.sol.done', { timeout: 20000 }); await wait(500);
-    const loser = (await h.$('[data-r=rebuy]')) ? h : a; const other = loser === h ? a : h; ok(await loser.$('[data-r=rebuy]'), 'Verlierer bekommt Rebuy angeboten'); ok(!(await other.$('[data-r=rebuy]')), 'Gewinner nicht');
+    const right = async (sel) => { for (let k = 0; k < 40; k++) { for (const p of ps) if (await p.$(sel)) return p; await wait(100); } throw new Error('nicht gefunden: ' + sel); };
+    await h.waitForSelector('.sol.done', { timeout: 20000 }); await wait(400);
+    const loser = await right('[data-r=rebuy]'); const other = loser === h ? a : h; ok(!(await other.$('[data-r=rebuy]')), 'nur der Verlierer bekommt Rebuy angeboten');
     if (process.env.SHOTS) await loser.screenshot({ path: join(process.env.SHOTS, 'rebuy.png') });
-    await h.click('[data-next]'); await wait(500); ok(await h.isVisible('#game'), 'Partie wartet auf Entscheidung'); if (process.env.SHOTS) await other.screenshot({ path: join(process.env.SHOTS, 'rebuy-warten.png') });
-    await loser.click('[data-r=rebuy]'); await h.waitForSelector('#guessInput'); await wait(300); ok(await chips(h) === 3000, `Summe nach Rebuy 3000 (${await chips(h)})`);
-    // Zeit fürs Setzen
-    await Promise.all(ps.map((p, i) => guess(p, 5 + i))); await wait(400); const turn = (await h.$('[data-a=fold]')) ? h : a; await turn.waitForSelector('#game.urgent', { timeout: 11000 }); if (process.env.SHOTS) await turn.screenshot({ path: join(process.env.SHOTS, 'urgent.png') }); ok(true, 'letzte 3 Sekunden blinken');
-    const s = Date.now(); await turn.waitForFunction(() => !document.querySelector('[data-a=fold]'), null, { timeout: 6000 }); ok(Date.now() - s < 4500, 'Zug nach 10 s automatisch beendet');
-    await h.click('#menuBtn'); await h.click('[data-m=stop]').catch(() => {}); 
+    await h.click('[data-next]'); await wait(500); ok(await h.isVisible('#game'), 'Partie wartet auf Entscheidung');
+    await loser.click('[data-r=rebuy]'); await h.waitForSelector('#guessInput'); await wait(300); ok(await chips(h) === 300, `Summe nach Rebuy 300 (${await chips(h)})`);
+  } else if (what === 'zeit') {
+    // Niemand tippt etwas: Boss-Zeit und Antwortzeit laufen von selbst ab
+    const first = await Promise.any(ps.map((p) => p.waitForSelector('[data-a=check]').then(() => p))); const s = Date.now();
+    await first.waitForSelector('#game.urgent', { timeout: 9000 }); if (process.env.SHOTS) await first.screenshot({ path: join(process.env.SHOTS, 'urgent.png') });
+    await h.waitForSelector('#reveal:not([hidden])', { timeout: 9000 }); const t1 = (Date.now() - s) / 1000; ok(t1 > 9 && t1 < 11, `Boss-Zeit ${t1.toFixed(1)} s, keine Erhöhung`);
+    const s2 = Date.now(); await h.waitForSelector('#guessInput', { timeout: 10000 }); const t2 = (Date.now() - s2) / 1000; ok(t2 > 7 && t2 < 9, `Auflösung ${t2.toFixed(1)} s, dann automatisch weiter`);
+    const s3 = Date.now(); await Promise.all(ps.map((p, i) => guess(p, 5 + i))); const boss = await Promise.any(ps.map((p) => p.waitForSelector('[data-a=check]').then(() => p))); ok(Date.now() - s3 < 2500, 'alle geschätzt: sofort weiter'); ok(boss !== first, 'Boss hat gewechselt');
+    await boss.click('[data-n="100"]'); const s4 = Date.now(); await h.waitForSelector('#reveal:not([hidden])', { timeout: 10000 }); const t4 = (Date.now() - s4) / 1000; ok(t4 > 7 && t4 < 9, `Antwortzeit ${t4.toFixed(1)} s, dann gepasst`);
+    await boss.getByText('Alle anderen haben gepasst').waitFor({ timeout: 3000 }); ok(true, 'Boss gewinnt kampflos');
   } else {
-    // mitten in der Setzrunde: einer erhöht, dann fällt der Host aus
-    await wait(500); for (const p of ps) if (await p.$('.quick button')) { await p.click('.quick button:nth-child(3)'); await p.click('[data-a=raise]'); break; }
+    // mitten in der Setzrunde: der Boss erhöht, einer geht mit, dann fällt der Host aus
+    const boss = await Promise.any(ps.map((p) => p.waitForSelector('[data-a=check]', { timeout: 5000 }).then(() => p))); await boss.click('[data-n="200"]'); await wait(300);
+    await ps.find((p) => p !== boss && p !== h).click('[data-a=call]');
     await wait(300); log('Pot vor Ausfall', await a.textContent('#sPot')); const s = Date.now(); let cdp;
     if (what === 'tab') await h.close();
     if (what === 'geht') { await h.click('#menuBtn'); await h.click('[data-m=leave]'); await h.click('.sheetbox .coral'); }
@@ -50,7 +57,7 @@ try {
     await Promise.all(rest.map(open)); const secs = (Date.now() - s) / 1000; log(`alle wieder im Spiel nach ${secs.toFixed(1)} s`);
     ok(what === 'geht' ? secs < 12 : secs >= 14 && secs < 35, 'Zeitpunkt der Übernahme');
     await wait(600); const hosts = await Promise.all(rest.map(isHost)); ok(hosts.filter(Boolean).length === 1 && hosts[0], `genau ein Host: ${hosts}`);
-    ok(await a.textContent('#sPot') === '30', 'Einsätze zurück, neue Blinds'); ok(await chips(a) === (what === 'geht' ? 3000 : 4000), `Chipsumme ${await chips(a)}`);
+    ok(await a.textContent('#sPot') === (what === 'geht' ? '150' : '200') && (await a.textContent('#tRound')).startsWith('Frage 1/'), 'Einsätze zurück, gleiche Fragennummer'); ok(await chips(a) === (what === 'geht' ? 3000 : 4000), `Chipsumme ${await chips(a)}`);
     if (what !== 'geht') {
       let back = h;
       if (what === 'tab') { back = await h.context().newPage(); hook(back, 'alter Host'); await back.goto(`${url}&raum=${code}`); }

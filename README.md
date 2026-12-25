@@ -6,7 +6,8 @@ Schätzquiz trifft Poker, für 2 bis 10 Spieler im Browser. Nur Spielgeld.
 
 ## Aufbau
 
-- `js/engine.js`: Regeln (Blinds, Setzrunden, Side Pots, Auszahlung), ohne DOM und Netzwerk
+- `js/engine.js`: Regeln (Grundeinsatz, Boss, Side Pots, Auszahlung), ohne DOM und Netzwerk
+- `js/timing.js`: alle Zeiten (Schätzen, Boss, Antworten, Auflösung)
 - `js/room.js`: Raum auf dem Gerät des Hosts (Mitglieder, Uhr, Speichern)
 - `js/net.js`: Verbindung über PeerJS (WebRTC)
 - `js/relay.js`: verschlüsselter Ersatzweg über offene MQTT-Server, falls keine Direktverbindung klappt
@@ -18,6 +19,6 @@ Kein Build-Schritt. Lokal starten: `python3 -m http.server`, dann `http://localh
 ## Tests
 
 - Regeln und Bot-Partien: `node --test tests/engine.test.mjs tests/room.test.mjs`
-- Browser: `node tests/e2e.mjs` und `node tests/host-wechsel.mjs tab|schlaf|geht|rebuy` (brauchen `playwright` und `peer`)
+- Browser: `node tests/e2e.mjs` und `node tests/host-wechsel.mjs tab|schlaf|geht|rebuy|zeit` (brauchen `playwright` und `peer`)
 
 Fremde Bestandteile: PeerJS (MIT), qrcode-generator (MIT), Limelight und Barlow (SIL OFL).

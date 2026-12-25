@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/limelight-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=5">
+<link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
 <noscript><p style="padding:2rem">Bitte JavaScript einschalten, um zu spielen.</p></noscript>
@@ -67,20 +67,25 @@
     <section class="panelbox" id="settingsBox">
       <h2>Einstellungen</h2>
       <form id="settingsForm">
-        <fieldset class="seg">
-          <legend>Modus</legend>
-          <label><input type="radio" name="mode" value="schnell"><span><b>Schnell</b>eine Setzrunde</span></label>
-          <label><input type="radio" name="mode" value="klassisch"><span><b>Klassisch</b>drei Setzrunden, zwei Hinweise</span></label>
+        <fieldset class="seg s3">
+          <legend>Grundeinsatz</legend>
+          <label><input type="radio" name="ante" value="25"><span><b>25</b></span></label>
+          <label><input type="radio" name="ante" value="50"><span><b>50</b></span></label>
+          <label><input type="radio" name="ante" value="100"><span><b>100</b></span></label>
         </fieldset>
+        <label class="check"><input type="checkbox" name="doubleAnte"><span>Grundeinsatz alle 5 Fragen verdoppeln</span></label>
+        <fieldset class="seg s4">
+          <legend>Länge der Partie</legend>
+          <label><input type="radio" name="questions" value="10"><span><b>10</b>Fragen</span></label>
+          <label><input type="radio" name="questions" value="15"><span><b>15</b>Fragen</span></label>
+          <label><input type="radio" name="questions" value="20"><span><b>20</b>Fragen</span></label>
+          <label><input type="radio" name="questions" value="0"><span><b>Bis einer übrig ist</b></span></label>
+        </fieldset>
+        <p id="longHint" class="fine" hidden>Das kann sehr lange dauern. Tipp: Schalte die Verdopplung ein.</p>
         <div class="grid2">
-          <label class="field">Startkapital<input name="startChips" type="number" inputmode="numeric" min="50"></label>
-          <label class="field">Blinds steigen alle … Runden (0 = nie)<input name="blindEvery" type="number" inputmode="numeric" min="0" max="50"></label>
+          <label class="field">Startkapital<input name="startChips" type="number" inputmode="numeric" min="100"></label>
           <label class="field">Rebuys je Spieler (0 = aus)<input name="rebuys" type="number" inputmode="numeric" min="0" max="50"></label>
-          <label class="field">Rebuy bis Runde<input name="rebuyRounds" type="number" inputmode="numeric" min="1" max="200"></label>
-          <label class="field">Zeit zum Schätzen (s)<input name="thinkSeconds" type="number" inputmode="numeric" min="10" max="300"></label>
-          <label class="field">Zeit zum Setzen (s)<input name="betSeconds" type="number" inputmode="numeric" min="5" max="120"></label>
-          <label class="field">Small Blind<input name="smallBlind" type="number" inputmode="numeric" min="1"></label>
-          <label class="field">Big Blind<input name="bigBlind" type="number" inputmode="numeric" min="1"></label>
+          <label class="field">Rebuy bis Frage<input name="rebuyRounds" type="number" inputmode="numeric" min="1" max="200"></label>
         </div>
       </form>
       <button id="customBtn" class="btn small"></button>
@@ -97,7 +102,7 @@
 
 <main id="game" hidden>
   <header id="topbar">
-    <div><b id="tRound"></b><span id="tBlinds"></span></div>
+    <div><b id="tRound"></b><span id="tAnte"></span></div>
     <button id="muteBtn" class="icon"></button>
     <button id="menuBtn" class="icon" aria-label="Menü">☰</button>
   </header>
@@ -107,7 +112,7 @@
     <div id="pot"><span class="chipdot"></span><b id="potVal"></b></div>
     <div id="qcard" class="back">
       <div class="inner">
-        <div class="face front"><p class="cat"></p><p class="q"></p><p class="unit"></p><ul class="hints"></ul><p class="more">Hinweise: antippen</p></div>
+        <div class="face front"><p class="cat"></p><p class="q"></p><p class="unit"></p></div>
         <div class="face rear" aria-hidden="true"><span>?</span></div>
       </div>
     </div>
@@ -120,7 +125,7 @@
     <div id="splash" aria-live="polite"></div>
   </div>
   <footer id="panel">
-    <div id="tbar"><i></i></div>
+    <div id="time"><div id="tbar"><i></i></div><b id="clock" role="timer" aria-label="Sekunden"></b></div>
     <div id="strip">
       <div><span>Deine Chips</span><b id="sChips"></b></div>
       <div><span>Pot</span><b id="sPot"></b></div>
@@ -148,6 +153,6 @@
 <canvas id="fx" aria-hidden="true"></canvas>
 
 <script src="vendor/peerjs.min.js"></script>
-<script type="module" src="js/main.js?v=5"></script>
+<script type="module" src="js/main.js?v=6"></script>
 </body>
 </html>

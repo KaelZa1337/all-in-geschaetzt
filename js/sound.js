@@ -55,7 +55,6 @@ const SOUNDS = {
   turn: () => { tone(660, 0, 0.16, { vol: 0.22 }); tone(990, 0.13, 0.3, { vol: 0.22 }); },
   tick: () => tone(1200, 0, 0.04, { type: 'square', vol: 0.05 }),
   alarm: () => { tone(880, 0, 0.12, { type: 'square', vol: 0.12 }); tone(660, 0.14, 0.12, { type: 'square', vol: 0.12 }); },
-  allin: () => { tone(110, 0, 0.7, { type: 'sawtooth', vol: 0.16, to: 440 }); tone(220, 0.35, 0.6, { type: 'sawtooth', vol: 0.1, to: 660 }); SOUNDS.chip(); },
   pop: (i = 0) => tone(380 * 1.09 ** i, 0, 0.16, { type: 'triangle', vol: 0.24 }),
   drum: (ms = 2800) => {
     const n = Math.floor(ms / 42);

@@ -1,9 +1,9 @@
 // Oberfläche: zeichnet die Sicht (view), die der Host schickt. Kennt keine Geheimnisse und keine Regeln.
-import { parseGerman, formatValue, formatNumber, formatChips } from './numbers.js?v=4';
-import { revealPlan, GUESS_STEP, LEAD_IN } from './timing.js?v=4';
-import { AVATARS } from './room.js?v=4';
-import { play, vibrate, isMuted, setMuted } from './sound.js?v=4';
-import { confetti, flyChips } from './fx.js?v=4';
+import { parseGerman, formatValue, formatNumber, formatChips } from './numbers.js?v=6';
+import { revealPlan } from './timing.js?v=6';
+import { AVATARS } from './room.js?v=6';
+import { play, vibrate, isMuted, setMuted } from './sound.js?v=6';
+import { confetti, flyChips } from './fx.js?v=6';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -57,16 +57,19 @@ $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet' || e.
 addEventListener('keydown', (e) => { if (e.key === 'Escape') sheet(null); });
 
 export const RULES = `<h2>So geht’s</h2>
-<ol><li>Zwei Spieler setzen die Blinds. Dann kommt eine Schätzfrage.</li>
-<li>Alle tippen gleichzeitig und geheim eine Zahl. Wer nichts tippt, passt. Läuft die Zeit ab, zählt die eingetippte Zahl.</li>
-<li>Jetzt wird reihum gesetzt wie beim Poker: passen, schieben, mitgehen, erhöhen oder All-in.</li>
-<li>Beim Aufdecken gewinnt, wer am nächsten an der Lösung liegt. Bei Gleichstand wird geteilt.</li>
-<li>Passen alle anderen, gewinnst du sofort, ohne dass deine Schätzung zählt. Bluffen lohnt sich!</li>
-<li>Nach jeder Runde liegen alle Schätzungen offen, auch die von Spielern, die gepasst haben.</li></ol>
+<ol><li>Alle zahlen den Grundeinsatz. Dann kommt eine Schätzfrage.</li>
+<li>Alle tippen gleichzeitig und geheim eine Zahl, 20 Sekunden lang. Wer nichts tippt, passt. Läuft die Zeit ab, zählt die eingetippte Zahl.</li>
+<li>Einer ist der Boss und trägt die Krone. Nur er darf erhöhen: um 100, 150, 200 oder 250 Chips, oder gar nicht.</li>
+<li>Erhöht er, entscheiden alle anderen gleichzeitig: Mitgehen oder Passen.</li>
+<li>Dann wird aufgedeckt. Wer am nächsten an der Lösung liegt, gewinnt den Pot. Bei Gleichstand wird geteilt.</li>
+<li>Bei der nächsten Frage ist der nächste Spieler im Uhrzeigersinn Boss.</li></ol>
 <h3>Gut zu wissen</h3>
-<ul><li>Im Modus „Klassisch“ gibt es drei Setzrunden, dazwischen je einen Hinweis. Die Schätzung bleibt, wie sie ist.</li>
-<li>Wer all-in ist, kann nur um den Teil spielen, den er selbst mitgegangen ist. Um den Rest geht es in Side Pots.</li>
-<li>Ohne Chips bist du raus. Mit einem Rebuy steigst du mit neuem Startkapital wieder ein. Das geht nur zwischen zwei Runden und nur zu Beginn der Partie, so oft es der Host erlaubt. Wer übrig bleibt, gewinnt.</li>
+<ul><li>Passen alle anderen, gewinnt der Boss sofort, egal wie gut seine Schätzung war. Bluffen lohnt sich!</li>
+<li>Wer passt, verliert nur den Grundeinsatz.</li>
+<li>Reichen deine Chips nicht, gehst du mit dem Rest mit. Du kannst dann von jedem nur so viel gewinnen, wie du selbst eingesetzt hast.</li>
+<li>Boss wird nur, wer geschätzt hat, online ist und noch Chips hat. Mit weniger als 100 Chips kann er nicht erhöhen, dann wird gleich aufgedeckt.</li>
+<li>Nach der letzten Frage gewinnt, wer die meisten Chips hat.</li>
+<li>Ohne Chips bist du raus. Mit einem Rebuy steigst du mit neuem Startkapital wieder ein. Das geht nur zwischen zwei Fragen und nur zu Beginn der Partie, so oft es der Host erlaubt.</li>
 <li>Seite aus Versehen geschlossen? Einfach den Link noch einmal öffnen, dein Platz bleibt frei.</li>
 <li>Ist der Host länger weg, übernimmt automatisch der nächste Spieler. Die laufende Frage wird dann ersetzt, die Einsätze gehen zurück.</li></ul>`;
 
@@ -127,14 +130,15 @@ function renderLobby() {
   for (const [id, on] of [['#settingsBox', host], ['#hostWarn', host], ['#startBtn', host], ['#summaryBox', !host], ['#waitStart', !host]]) $(id).hidden = !on;
   if (host) {
     const f = $('#settingsForm');
-    for (const k of ['startChips', 'smallBlind', 'bigBlind', 'blindEvery', 'thinkSeconds', 'betSeconds', 'rebuys', 'rebuyRounds']) if (document.activeElement !== f[k]) f[k].value = s[k];
-    f.mode.value = s.mode;
+    for (const k of ['startChips', 'rebuys', 'rebuyRounds']) if (document.activeElement !== f[k]) f[k].value = s[k];
+    f.ante.value = s.ante; f.questions.value = s.questions; f.doubleAnte.checked = s.doubleAnte;
+    $('#longHint').hidden = s.questions > 0 || s.doubleAnte;
     $('#customBtn').textContent = v.customCount ? `Eigene Fragen (${v.customCount})` : 'Eigene Fragen hinzufügen';
     const n = v.members.filter((m) => m.connected).length;
     $('#startBtn').disabled = n < 2;
     $('#startBtn').textContent = n < 2 ? 'Warte auf Mitspieler …' : `Spiel starten (${n} Spieler)`;
   } else {
-    html($('#summary'), `Modus <b>${s.mode === 'klassisch' ? 'Klassisch' : 'Schnell'}</b>, ${formatChips(s.startChips)} Chips, Blinds ${formatChips(s.smallBlind)}/${formatChips(s.bigBlind)}, ${s.thinkSeconds} Sekunden zum Schätzen, ${s.betSeconds} zum Setzen. ${s.rebuys ? `Rebuys je Spieler: ${s.rebuys}, bis Runde ${s.rebuyRounds}.` : 'Kein Rebuy.'} ${s.blindEvery ? `Die Blinds steigen alle ${s.blindEvery} Runden.` : 'Die Blinds bleiben gleich.'}`);
+    html($('#summary'), `${s.questions ? `<b>${s.questions} Fragen</b>, danach gewinnt, wer die meisten Chips hat.` : '<b>Bis einer übrig ist.</b>'} ${formatChips(s.startChips)} Chips für jeden, Grundeinsatz ${s.ante}${s.doubleAnte ? ', er verdoppelt sich alle 5 Fragen' : ''}. ${s.rebuys ? `Rebuys je Spieler: ${s.rebuys}, bis Frage ${s.rebuyRounds}.` : 'Kein Rebuy.'}`);
     $('#waitStart').textContent = 'Du bist dabei! Der Host startet gleich.';
   }
 }
@@ -158,8 +162,8 @@ function renderGame(prev) {
   $('#reveal').hidden = g.phase !== 'reveal';
   if (newHand) $('#splash').textContent = '';
 
-  $('#tRound').textContent = `Runde ${g.round}`;
-  $('#tBlinds').textContent = `Blinds ${formatChips(g.sb)}/${formatChips(g.bb)}${g.nextBlindIn === 1 ? ', steigen gleich' : g.nextBlindIn ? `, steigen in ${g.nextBlindIn} Runden` : ''}`;
+  $('#tRound').textContent = `Frage ${g.round}${g.questions ? `/${g.questions}` : ''}`;
+  $('#tAnte').textContent = `Grundeinsatz ${formatChips(g.ante)}${g.doubleIn === 1 ? ', verdoppelt sich gleich' : ''}`;
   renderCard(newHand, !!pg || view.total - view.remaining < 1500);
   renderSeats();
   html($('#guessers'), g.phase === 'guess' ? g.players.filter((p) => p.inHand && !p.removed).map((p) => `<span class="${p.guessed ? 'ok' : ''}" title="${esc(who(p.id).name)}">${who(p.id).avatar}</span>`).join('') : '');
@@ -184,7 +188,6 @@ function renderCard(newHand, animate) {
   const fill = () => {
     $('.cat', front).textContent = q.category; $('.q', front).textContent = q.text;
     $('.unit', front).textContent = q.unit === 'Jahr' ? 'Gesucht: eine Jahreszahl' : `Antwort in ${q.unit}`;
-    html($('.hints', front), q.hints.map((h, i) => `<li><b>Hinweis ${i + 1}:</b> ${esc(h)}</li>`).join(''));
     fit(front, g.phase === 'guess');
   };
   fill();
@@ -192,35 +195,32 @@ function renderCard(newHand, animate) {
     card.classList.add('snap', 'back'); void card.offsetWidth; card.classList.remove('snap');
     later(animate ? 450 : 0, () => { card.classList.remove('back'); play('flip'); });
   }
-  if (g.phase !== 'bet') zoom(false);
-  // Ein neuer Hinweis zeigt sich kurz groß, danach reicht Antippen.
-  else if (!newHand && q.hints.length > hintsSeen) { zoom(true); later(4500, () => zoom(false)); }
-  hintsSeen = q.hints.length;
+  if (g.phase === 'guess' || g.phase === 'reveal') zoom(false);
   setTimeout(refit, 560);
 }
-let hintsSeen = 0;
 const refit = () => { if (view?.game?.question) fit($('.front'), view.phase === 'guess' || $('#qcard').classList.contains('zoom')); };
 function zoom(on) {
   const c = $('#qcard');
   if (c.classList.contains('zoom') === on) return;
   c.classList.toggle('zoom', on); setTimeout(refit, 520);
 }
-$('#qcard').onclick = () => { if (view?.phase === 'bet') zoom(!$('#qcard').classList.contains('zoom')); };
+$('#qcard').onclick = () => { if (view?.phase === 'boss' || view?.phase === 'call') zoom(!$('#qcard').classList.contains('zoom')); };
 
 /** Schriftgröße so groß wie möglich, ohne dass etwas überläuft. */
 function fit(front, big) {
-  const q = $('.q', front); const h = $('.hints', front); const card = $('#qcard');
-  // Wird es zu eng, fallen erst Hinweise und Kategorie weg (compact), dann die Einheit (tiny).
+  const q = $('.q', front); const card = $('#qcard');
+  // Wird es zu eng, fällt erst die Kategorie weg (compact), dann die Einheit (tiny).
   for (const [cls, min] of big ? [['', 11]] : [['', 13], ['compact', 13], ['compact tiny', 10]]) {
     card.classList.remove('compact', 'tiny'); if (cls) card.classList.add(...cls.split(' '));
     for (let s = big ? 30 : 20; s >= min; s -= 1) {
-      q.style.fontSize = s + 'px'; h.style.fontSize = Math.max(12, Math.min(big ? 17 : 14, s * 0.86)) + 'px';
+      q.style.fontSize = s + 'px';
       if (front.scrollHeight <= front.clientHeight + 1 && q.scrollWidth <= q.clientWidth + 1) return;
     }
   }
 }
 
-const TAGS = { sb: 'SB', bb: 'BB', check: 'Schiebt', call: 'Geht mit', raise: 'Erhöht', allin: 'All-in', fold: 'Passt', timeout: 'Passt' };
+const CROWN = '<svg class="crown" viewBox="0 0 32 24" role="img" aria-label="Boss"><path d="M3 20 1 5l8 6 7-10 7 10 8-6-2 15z" fill="#ffd45e" stroke="#7a520a" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 20.5h24" stroke="#7a520a" stroke-width="3"/><circle cx="16" cy="14" r="2.2" fill="#ff6b57"/></svg>';
+const isBoss = (id) => `${id === view.you ? 'DU bist' : `${esc(who(id).name)} ist`} Boss`;
 
 /** Verteilt n Plätze gleichmäßig auf einem abgerundeten Oval, Platz 0 unten in der Mitte. */
 function seatSpots(n, w, h) {
@@ -251,36 +251,37 @@ function renderSeats() {
     const m = who(p.id);
     // Einsatz und Button zeigen zur Tischmitte.
     const side = spots[i].x > w / 2 + 8 ? 'l' : 'r'; const other = side === 'l' ? 'r' : 'l';
-    el.className = ['seat', p.id === g.turnId && 'turn', p.id === view.you && 'me', p.folded && 'folded', p.out && 'out', p.allIn && 'allin', !m.connected && 'offline'].filter(Boolean).join(' ');
+    el.className = ['seat', g.waiting.includes(p.id) && 'turn', p.id === view.you && 'me', p.folded && 'folded', p.out && 'out', p.allIn && 'allin', !m.connected && 'offline'].filter(Boolean).join(' ');
     el.style.left = spots[i].x + 'px'; el.style.top = spots[i].y + 'px';
     const n = p.chips ? Math.min(7, 1 + Math.round(Math.log2(1 + (3 * p.chips) / view.settings.startChips) * 1.6)) : 0;
-    const tag = p.out ? '' : p.allIn ? 'allin' : p.last;
+    const boss = p.id === g.bossId;
+    const tag = !p.inHand || g.phase === 'guess' || boss ? '' : p.folded ? ['fold', 'Passt'] : p.decided ? ['done', 'Entschieden'] : p.allIn ? ['allin', 'Alles drin'] : '';
     html(el, `<div class="ring"><div class="ava">${m.avatar}</div></div>
       <div class="plate"><div class="nm">${p.id === view.you ? 'Du' : esc(m.name)}</div><div class="ch">${p.rebuyPending ? 'Rebuy' : p.out ? 'raus' : formatChips(shownChips(p))}</div></div>
-      ${tag ? `<div class="tag ${tag === 'timeout' ? 'fold' : tag}">${TAGS[tag]}</div>` : ''}
-      ${p.id === g.dealerId ? `<div class="d ${side}" title="Dealer">D</div>` : ''}
-      ${p.bet > 0 && g.phase === 'bet' ? `<div class="bet ${centered ? side : 'u'}"><span class="chipdot"></span>${formatChips(p.bet)}</div>` : ''}
+      ${tag ? `<div class="tag ${tag[0]}">${tag[1]}</div>` : ''}${boss ? CROWN : ''}
+      ${boss && g.raise && g.phase === 'call' ? `<div class="bet ${centered ? side : 'u'}"><span class="chipdot"></span>+${g.raise}</div>` : ''}
       <div class="stack ${other}">${'<i></i>'.repeat(n)}</div>`);
   });
 }
 
 function effects(pg, newHand) {
   const g = view.game;
+  if (newHand && pg) play('chip');
   if (pg && !newHand) {
     for (const p of g.players) {
       const o = pg.players.find((x) => x.id === p.id);
       if (!o) continue;
-      if (p.total > o.total) { flyChips($(`#seats [data-id="${p.id}"] .ring`), $('#pot'), { count: Math.min(12, 4 + Math.round((p.total - o.total) / g.bb)), color: p.last === 'allin' ? '#ff6b57' : '#e9b949' }); if (p.last !== 'allin') play('chip'); }
-      if (p.last === 'allin' && o.last !== 'allin' && g.phase !== 'guess') { play('allin'); splash('ALL-IN!', nm(p.id)); }
+      if (p.total > o.total) { flyChips($(`#seats [data-id="${p.id}"] .ring`), $('#pot'), { count: Math.min(12, 4 + Math.round((p.total - o.total) / 40)) }); play('chip'); }
       if (p.folded && !o.folded) play('fold');
+      if (p.decided && !o.decided && p.id !== view.you) play('tap');
     }
-    if (pg.turnId && g.turnSeq !== pg.turnSeq && g.pot === pg.pot && !g.players.some((p) => p.folded && !pg.players.find((x) => x.id === p.id)?.folded)) play('check');
-    if (g.street > pg.street && g.phase === 'bet') play('flip');
+    if (g.phase === 'boss' && pg.phase !== 'boss') splash(`${CROWN}${isBoss(g.bossId)}`);
+    if (g.phase === 'reveal' && pg.phase === 'boss') play('check');
   }
-  if (g.phase === 'bet' && g.turnId === view.you && (!pg || pg.turnId !== view.you)) { later(250, () => play('turn')); vibrate([60, 40, 60]); }
+  if (g.legal && !pg?.legal) { later(250, () => play('turn')); vibrate([60, 40, 60]); }
 }
 
-function splash(text, small) { $('#splash').innerHTML = `<div>${text}<small>${small}</small></div>`; }
+function splash(content) { $('#splash').innerHTML = `<div>${content}</div>`; }
 
 // ---------- Bedienfeld ----------
 let ctlKey = '';
@@ -288,15 +289,18 @@ function renderControls() {
   const g = view.game; const p = me(); const box = $('#controls');
   let key; let build;
   if (g.phase === 'reveal') { key = `r${g.hand}${revealStage}${view.you === view.hostId}${p?.out}${p?.rebuyPending}${p?.declined}${g.rebuyWait}${g.undecided}`; build = buildResult; }
-  else if (g.legal) { key = `b${g.hand}.${g.turnSeq}`; build = buildBet; }
+  else if (g.legal) { key = `b${g.hand}.${g.turnSeq}`; build = g.legal.kind === 'boss' ? buildBoss : buildCall; }
   else if (g.phase === 'guess' && p?.inHand && !p.folded && !p.guessed) { key = `g${g.hand}`; build = buildGuess; }
   else {
     ctlKey = '';
-    const lead = !p || p.out ? (p ? `Du bist ausgeschieden und schaust zu.${p.rebuys < view.settings.rebuys && g.round <= view.settings.rebuyRounds ? ' Nach dieser Runde kannst du noch einen Rebuy nehmen.' : ''}` : 'Du schaust zu und bist in der nächsten Partie dabei.')
-      : p.folded ? 'Du hast gepasst.' : p.allIn && g.phase === 'bet' ? 'Du bist all-in. Daumen drücken!' : g.phase === 'guess' ? `Deine Schätzung steht: <b>${esc(formatValue(g.myGuess, g.question.unit))}</b>` : '';
-    const open = g.players.filter((x) => x.inHand && !x.folded && !x.guessed).map((x) => esc(who(x.id).name));
-    const sub = g.phase === 'guess' ? `Es überlegen noch: ${open.join(', ')}` : g.turnId ? `<b>${esc(who(g.turnId).name)}</b> ist am Zug` : '';
-    html(box, `<div class="idle">${lead ? `<p>${lead}</p>` : ''}<p>${sub}</p></div>`);
+    const soon = p?.out && p.rebuys < view.settings.rebuys && g.round <= view.settings.rebuyRounds && !(g.questions && g.round >= g.questions);
+    const lead = !p ? 'Du schaust zu und bist in der nächsten Partie dabei.' : p.out ? `Du bist ausgeschieden und schaust zu.${soon ? ' Nach dieser Frage kannst du noch einen Rebuy nehmen.' : ''}`
+      : p.folded ? 'Du hast nicht geschätzt und damit gepasst.' : g.phase === 'guess' ? `Deine Schätzung steht: <b>${esc(formatValue(g.myGuess, g.question.unit))}</b>`
+        : g.myChoice ? (g.myChoice === 'call' ? 'Du gehst mit.' : 'Du passt.') : p.allIn ? 'Du hast schon alle Chips gesetzt und bist auf jeden Fall dabei.' : '';
+    const open = g.waiting.filter((id) => id !== view.you).map((id) => esc(who(id).name)).join(', ');
+    const head = g.phase === 'boss' ? `<h3>${CROWN}${isBoss(g.bossId)}</h3>` : g.phase === 'call' ? `<h3>${CROWN}${raised(g)}</h3>` : '';
+    const sub = g.phase === 'boss' ? 'Erhöhen oder nicht?' : open ? `Es überlegen noch: ${open}` : '';
+    html(box, `<div class="idle">${head}${lead ? `<p>${lead}</p>` : ''}<p>${sub}</p></div>`);
     return;
   }
   if (key === ctlKey) return;
@@ -336,38 +340,22 @@ function sendGuess() {
   return hooks.send({ t: 'guess', hand: view.game.hand, value: n });
 }
 
-function buildBet(box, g) {
-  const la = g.legal; const p = me();
-  const act = (type, amount) => { hooks.send({ t: 'act', turnSeq: g.turnSeq, type, amount }); };
-  const call = la.canCheck ? 'Schieben' : `${la.callIsAllIn ? 'All-in mitgehen' : 'Mitgehen'}<small>${formatChips(la.toCall)}</small>`;
-  const base = `<button class="btn" data-a="fold">Passen</button><button class="btn ${la.callIsAllIn ? 'coral' : 'green'}" data-a="${la.canCheck ? 'check' : 'call'}">${call}</button>`;
-  if (!la.canRaise) {
-    box.innerHTML = `<div class="acts two">${base}</div>`;
-  } else {
-    let val = la.minTo;
-    const potTo = (f) => g.currentBet + Math.round(f * (g.pot + la.toCall));
-    const clamp = (n) => Math.min(la.maxTo, Math.max(la.minTo, Math.round(n)));
-    const quick = [['Min', la.minTo], ['½ Pot', clamp(potTo(0.5))], ['Pot', clamp(potTo(1))], ['All-in', la.maxTo]];
-    box.innerHTML = `<div class="quick">${quick.map(([t, n], i) => `<button class="btn ${i === 3 ? 'ai' : ''}" data-q="${n}">${t}</button>`).join('')}</div>
-      <div class="slide"><button class="btn" data-s="-1" aria-label="Weniger">−</button><input type="range" min="${la.minTo}" max="${la.maxTo}" step="1" aria-label="Einsatz"><button class="btn" data-s="1" aria-label="Mehr">+</button></div>
-      <div class="acts">${base}<button class="btn gold" data-a="raise"></button></div>`;
-    const range = $('input', box); const go = $('[data-a=raise]', box);
-    range.disabled = la.minTo === la.maxTo;
-    const set = (n) => {
-      val = clamp(n); range.value = val;
-      const all = val === la.maxTo;
-      go.className = 'btn ' + (all ? 'coral' : 'gold');
-      go.innerHTML = `${all ? 'ALL-IN' : g.currentBet ? 'Erhöhen auf' : 'Setzen'}<small>${formatChips(all ? p.chips : val)}</small>`;
-      for (const b of box.querySelectorAll('[data-q]')) b.setAttribute('aria-pressed', Number(b.dataset.q) === val);
-    };
-    const step = Math.max(1, g.sb);
-    range.oninput = () => { const n = Number(range.value); set(n >= la.maxTo - step / 2 ? la.maxTo : n <= la.minTo + step / 2 ? la.minTo : Math.round(n / step) * step); };
-    box.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { set(Number(b.dataset.q)); play('tap'); }; });
-    box.querySelectorAll('[data-s]').forEach((b) => { b.onclick = () => { set(val + Number(b.dataset.s) * g.bb); play('tap'); }; });
-    go.onclick = () => act('raise', val);
-    set(la.minTo);
-  }
-  box.querySelectorAll('[data-a=fold],[data-a=check],[data-a=call]').forEach((b) => { b.onclick = () => act(b.dataset.a); });
+const raised = (g) => `${nm(g.bossId)} ${verb(g.bossId, 'erhöhst', 'erhöht')} um ${g.raise}`;
+function bindActs(box, g) {
+  box.querySelectorAll('[data-a]').forEach((b) => { b.onclick = () => { play('tap'); hooks.send({ t: 'act', turnSeq: g.turnSeq, type: b.dataset.a, amount: Number(b.dataset.n) || undefined }); }; });
+}
+/** Nur der Boss: feste Beträge, unbezahlbare sind gesperrt. */
+function buildBoss(box, g) {
+  box.innerHTML = `<h3 class="big">${CROWN}DU bist Boss</h3>
+    <div class="raises">${g.legal.raises.map((r) => `<button class="btn gold" data-a="raise" data-n="${r.amount}" ${r.ok ? '' : 'disabled'}>+${r.amount}</button>`).join('')}</div>
+    <button class="btn" data-a="check">Nicht erhöhen</button>`;
+  bindActs(box, g);
+}
+function buildCall(box, g) {
+  box.innerHTML = `<h3 class="big">${CROWN}${raised(g)}</h3>
+    <div class="acts two"><button class="btn" data-a="fold">Passen</button><button class="btn green" data-a="call">Mitgehen mit ${formatChips(g.legal.toCall)}</button></div>
+    <p class="fine">${g.legal.toCall < g.raise ? 'Das sind deine letzten Chips.' : 'Wenn du passt, verlierst du nur den Grundeinsatz.'}</p>`;
+  bindActs(box, g);
 }
 
 const rebuyBtn = (p) => `<button class="btn gold" data-r="rebuy">Rebuy: ${formatChips(view.settings.startChips)} Chips<small>${p.rebuysLeft === 1 ? 'letzter Rebuy' : `noch ${p.rebuysLeft} möglich`}</small></button>`;
@@ -376,9 +364,9 @@ function buildResult(box, g) {
   const r = g.result; const q = g.question;
   if (revealStage !== 'answer') { box.innerHTML = `<div class="idle"><p>${r.kind === 'showdown' ? 'Wer liegt am nächsten dran?' : ''}</p></div>`; return; }
   const list = (ids) => ids.map(nm).join(' und ');
-  let head; let pots = '';
+  let head; let pots = ''; const mayAnswer = g.bossId && g.raise > 0;
   if (r.kind === 'void') head = 'Niemand hat geschätzt. Alle Einsätze gehen zurück.';
-  else if (r.kind === 'fold') { const id = r.pots[0].winners[0]; head = `${nm(id)} ${verb(id, 'gewinnst', 'gewinnt')} ${formatChips(r.pots[0].amount)} Chips`; pots = 'Alle anderen haben gepasst.'; }
+  else if (r.kind === 'fold') { const id = r.pots[0].winners[0]; head = `${nm(id)} ${verb(id, 'gewinnst', 'gewinnt')} ${formatChips(r.pots[0].amount)} Chips`; pots = mayAnswer ? 'Alle anderen haben gepasst.' : 'Sonst hat niemand geschätzt.'; }
   else {
     const ids = Object.keys(r.won).sort((a, b) => r.won[b] - r.won[a]);
     const even = ids.every((id) => Math.abs(r.won[id] - r.won[ids[0]]) <= 1);
@@ -386,12 +374,13 @@ function buildResult(box, g) {
     else head = ids.map((id) => `${nm(id)} ${verb(id, 'gewinnst', 'gewinnt')} ${formatChips(r.won[id])}`).join(', ') + ' Chips';
     if (r.pots.length > 1) pots = r.pots.map((x, i) => `${i ? `Side Pot ${r.pots.length > 2 ? i : ''}` : 'Hauptpot'} ${formatChips(x.amount)}: ${x.winners.map((id) => (id === view.you ? 'du' : esc(who(id).name))).join(', ')}`).join('<br>');
   }
+  if (r.kind === 'showdown') pots = `${mayAnswer ? raised(g) : g.bossId ? `${nm(g.bossId)} ${verb(g.bossId, 'warst', 'war')} Boss, keine Erhöhung` : 'Niemand konnte Boss sein'}.${pots ? `<br>${pots}` : ''}`;
   const back = Object.entries(r.refunds).filter(([, n]) => n > 0);
   if (r.kind !== 'void' && back.length) pots += `${pots ? '<br>' : ''}Nicht gedeckt, zurück an ${back.map(([id, n]) => `${id === view.you ? 'dich' : esc(who(id).name)}: ${formatChips(n)}`).join(', ')}`;
   const out = r.eliminated.length ? `<br>${r.eliminated.map((id) => `${nm(id)} ${verb(id, 'bist', 'ist')} raus`).join(', ')}` : '';
   const p = me(); const host = view.you === view.hostId;
   if (g.rebuyWait) { head = p?.rebuysLeft && !p.declined ? 'Willst du weiterspielen?' : 'Kommt noch ein Rebuy?'; pots = g.undecided.filter((id) => id !== view.you).map((id) => esc(who(id).name)).join(', '); if (pots) pots += ' überlegt noch.'; }
-  if (p?.rebuyPending) pots += `${pots ? '<br>' : ''}Du bist ab der nächsten Runde wieder dabei!`;
+  if (p?.rebuyPending) pots += `${pots ? '<br>' : ''}Du bist ab der nächsten Frage wieder dabei!`;
   const ask = p?.rebuysLeft && !p.declined;
   const buttons = ask ? `<div class="acts two">${`<button class="btn" data-r="norebuy">Zuschauen</button>${rebuyBtn(p)}`}</div>${host && !g.rebuyWait ? '<button class="btn small" style="margin:0" data-next>Weiter</button>' : ''}`
     : host ? `<button class="btn" data-next>${g.rebuyWait ? 'Nicht länger warten' : 'Weiter'}</button>` : '';
@@ -420,7 +409,7 @@ function startReveal() {
     drawLine(line, all, q);
   }
   if (r.kind === 'showdown') {
-    r.order.forEach((id, i) => at(LEAD_IN + i * GUESS_STEP, () => { line.querySelectorAll(`[data-g="${id}"]`).forEach((x) => x.classList.add('on')); }, () => play('pop', i)));
+    r.order.forEach((id, i) => at(plan.lead + i * plan.step, () => { line.querySelectorAll(`[data-g="${id}"]`).forEach((x) => x.classList.add('on')); }, () => play('pop', i)));
     at(plan.drumAt, () => { if (el < plan.answerAt) sol.classList.add('drum'); }, () => play('drum', plan.answerAt - plan.drumAt));
     for (let t = plan.drumAt; t < plan.answerAt; t += 70) {
       if (t > el) later(t - el, () => { $('#solVal').textContent = String(Math.floor(Math.random() * 9e4 + 1e4)).slice(0, 2 + Math.floor(Math.random() * 4)); });
@@ -449,7 +438,7 @@ function showAnswer(live) {
   play('answer');
   const mine = r.won[view.you]; const p = me();
   const target = document.querySelector('#line .g.win .av, #line .silent .av');
-  if (target) { later(350, () => { flyChips($('#sPot'), target, { count: 10 }); play('chip'); }); }
+  if (target && Object.keys(r.won).length) { later(350, () => { flyChips($('#sPot'), target, { count: 10 }); play('chip'); }); }
   if (mine) later(500, () => { play('win'); confetti({ count: 80 }); vibrate(120); });
   else if (p?.inHand && r.kind === 'showdown' && r.dev[view.you] !== undefined) later(500, () => play('lose'));
 }
@@ -472,7 +461,7 @@ function drawLine(box, guesses, q) {
     for (let i = list.length - 1; i >= 0; i--) list[i].ly = Math.min(list[i].ly, i === list.length - 1 ? H - 18 : list[i + 1].ly - gap);
     for (const it of list) {
       out += `<line class="dotline" data-g="${it.id}" x1="${W / 2}" y1="${it.y}" x2="${W / 2 + (s === 'L' ? -24 : 24)}" y2="${it.ly}"/>`;
-      labels += `<i class="dot" data-g="${it.id}" style="top:${it.y}px"></i><div class="g ${s}" data-g="${it.id}" style="top:${it.ly}px"><span class="av" style="display:inline">${who(it.id).avatar}</span><div class="tx"><span>${nm(it.id)}</span><b>${esc(formatNumber(guesses[it.id], q.unit))}</b></div></div>`;
+      labels += `<i class="dot" data-g="${it.id}" style="top:${it.y}px"></i><div class="g ${s}" data-g="${it.id}" style="top:${it.ly}px"><span class="av" style="display:inline">${who(it.id).avatar}</span><div class="tx"><span>${it.id === view.game.bossId ? CROWN : ''}${nm(it.id)}</span><b>${esc(formatNumber(guesses[it.id], q.unit))}</b></div></div>`;
     }
   }
   box.innerHTML = `${out}</svg>${labels}<i class="ans" style="top:${y(q.answer)}px"></i>`;
@@ -484,19 +473,20 @@ const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const times = (n) => (n === 1 ? 'einmal' : `${n}-mal`);
 function renderEnd() {
   const g = view.game; const host = view.you === view.hostId;
+  $('.endtitle').textContent = g.players.filter((p) => p.place === 1).length > 1 ? 'Geteilter Sieg' : 'Und der Sieg geht an';
   $('#againBtn').hidden = !host; $('#againWait').hidden = host;
   const list = [...g.players].sort((a, b) => a.place - b.place);
   const pod = [list[1], list[0], list[2]].filter(Boolean);
-  html($('#podium'), pod.map((p) => `<div class="p${list.indexOf(p) + 1}"><span class="av">${who(p.id).avatar}</span><span class="nm">${esc(who(p.id).name)}</span><span class="step">${p.place}</span></div>`).join(''));
+  html($('#podium'), pod.map((p) => `<div class="p${Math.min(3, p.place)}"><span class="av">${who(p.id).avatar}</span><span class="nm">${esc(who(p.id).name)}</span><span class="pc">${formatChips(p.chips)}</span><span class="step">${p.place}</span></div>`).join(''));
   const top = (f) => list.reduce((a, b) => (f(b) > f(a) ? b : a));
   const aw = [];
   const seer = list.filter((p) => p.stats.best).sort((a, b) => a.stats.best.rel - b.stats.best.rel)[0];
   if (seer) { const b = seer.stats.best; aw.push(['Hellseher', `${esc(who(seer.id).name)}: ${esc(formatValue(b.guess, b.unit))} geschätzt, ${esc(formatValue(b.answer, b.unit))} waren richtig`]); }
-  const bl = top((p) => p.stats.bluffs); if (bl.stats.bluffs) aw.push(['Pokerface', `${esc(who(bl.id).name)} hat ${times(bl.stats.bluffs)} ohne Aufdecken gewonnen`]);
-  const al = top((p) => p.stats.allIns); if (al.stats.allIns) aw.push(['Zocker', `${esc(who(al.id).name)} war ${times(al.stats.allIns)} all-in`]);
+  const bl = top((p) => p.stats.bluffs); if (bl.stats.bluffs) aw.push(['Pokerface', `${esc(who(bl.id).name)} hat als Boss ${times(bl.stats.bluffs)} alle zum Passen gebracht`]);
+  const al = top((p) => p.stats.raises); if (al.stats.raises) aw.push(['Zocker', `${esc(who(al.id).name)} hat ${times(al.stats.raises)} erhöht`]);
   const bp = top((p) => p.stats.biggestPot); if (bp.stats.biggestPot) aw.push(['Dickster Pot', `${esc(who(bp.id).name)} hat ${formatChips(bp.stats.biggestPot)} Chips auf einmal abgeräumt`]);
   html($('#awards'), aw.map(([t, x]) => `<p><b>${t}</b>${x}</p>`).join(''));
-  html($('#stats'), `<tr><th></th><th>Spieler</th><th>Runden gewonnen</th><th>Größter Pot</th><th>Voll-<br>treffer</th><th>Gepasst</th><th>All-ins</th><th>Re-<br>buys</th></tr>${list.map((p) => `<tr><td>${p.place}.</td><td>${who(p.id).avatar} ${esc(who(p.id).name)}</td><td>${p.stats.won} / ${p.stats.hands}</td><td>${formatChips(p.stats.biggestPot)}</td><td>${p.stats.exact}</td><td>${p.stats.folds}</td><td>${p.stats.allIns}</td><td>${p.rebuys}</td></tr>`).join('')}`);
+  html($('#stats'), `<tr><th></th><th>Spieler</th><th>Chips</th><th>Fragen gewonnen</th><th>Voll-<br>treffer</th><th>Gepasst</th><th>Re-<br>buys</th></tr>${list.map((p) => `<tr><td>${p.place}.</td><td>${who(p.id).avatar} ${esc(who(p.id).name)}</td><td>${formatChips(p.chips)}</td><td>${p.stats.won} / ${p.stats.hands}</td><td>${p.stats.exact}</td><td>${p.stats.folds}</td><td>${p.rebuys}</td></tr>`).join('')}`);
 }
 
 // ---------- Laufende Anzeige ----------
@@ -506,8 +496,9 @@ function loop() {
   if (!view || $('#game').hidden) return;
   const l = left(); const k = view.total ? Math.min(1, l / view.total) : 0;
   $('#tbar i').style.transform = `scaleX(${k})`;
-  $('#tbar').classList.toggle('low', l < Math.min(8000, view.total * 0.35) && view.phase !== 'reveal');
-  const t = $('.seat.turn'); if (t) t.style.setProperty('--p', k);
+  $('#tbar').classList.toggle('low', l < Math.min(5000, view.total * 0.4) && view.phase !== 'reveal');
+  for (const t of document.querySelectorAll('.seat.turn')) t.style.setProperty('--p', k);
+  const clock = $('#clock'); const txt = String(Math.ceil(l / 1000)); if (clock.textContent !== txt) clock.textContent = txt;
   const g = view.game; const mineOpen = g.legal || $('#guessInput');
   const sec = Math.ceil(l / 1000);
   if (sec !== lastSec) { lastSec = sec; if (mineOpen && sec > 0 && sec <= (g.legal ? 3 : 5) && !frozen && !view.paused) play(g.legal ? 'alarm' : 'tick'); }
@@ -516,11 +507,14 @@ function loop() {
   if ($('#guessInput') && l < 900 && l > 0 && !frozen && !view.paused && !view.hold && draft.sent !== draft.hand) { draft.sent = draft.hand; sendGuess(); }
 }
 
-let resizeT;
-addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => {
-  if (!view?.game || $('#game').hidden) return;
-  renderSeats(); refit();
-}, 120); });
+// Ändert sich der Platz für den Tisch (Drehen, Neuladen, anderes Bedienfeld), rücken alle Plätze nach.
+let stageSize = '';
+new ResizeObserver(([e]) => {
+  const size = `${Math.round(e.contentRect.width)}x${Math.round(e.contentRect.height)}`;
+  if (size === stageSize || !view?.game || $('#game').hidden) return;
+  stageSize = size;
+  requestAnimationFrame(() => { if (view?.game) { renderSeats(); refit(); } });
+}).observe($('#stage'));
 
 export function drawMute() { const b = $('#muteBtn'); b.textContent = isMuted() ? '🔇' : '🔊'; b.setAttribute('aria-label', isMuted() ? 'Ton einschalten' : 'Ton ausschalten'); }
 $('#muteBtn').onclick = () => { setMuted(!isMuted()); drawMute(); play('tap'); };

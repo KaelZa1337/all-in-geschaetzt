@@ -1,9 +1,9 @@
 // Verbindet Oberfläche, Netzwerk und (beim Host) den Raum mit den Spielregeln.
-import { Room } from './room.js?v=4';
-import { HostNet, ClientNet, newCode, nextCode, newToken, fingerprint, normalizeCode, supported } from './net.js?v=4';
-import * as UI from './ui.js?v=5';
-import { unlock, play } from './sound.js?v=4';
-import { parseGerman, formatValue } from './numbers.js?v=4';
+import { Room } from './room.js?v=6';
+import { HostNet, ClientNet, newCode, nextCode, newToken, fingerprint, normalizeCode, supported } from './net.js?v=6';
+import * as UI from './ui.js?v=6';
+import { unlock, play } from './sound.js?v=6';
+import { parseGerman, formatValue } from './numbers.js?v=6';
 import qrcode from '../vendor/qrcode.mjs';
 
 const { $, esc } = UI;
@@ -41,7 +41,7 @@ function boot() {
 
 function savedHost() {
   const h = store.get(HOST);
-  return h?.room?.v === 2 && Date.now() - h.at < 24 * 3600e3 ? h : null;
+  return h?.room?.v === 3 && Date.now() - h.at < 24 * 3600e3 ? h : null;
 }
 
 function home() {
@@ -365,8 +365,9 @@ $('#startBtn').onclick = () => { const r = room.start(); if (!r.ok) UI.toast(r.e
 $('#againBtn').onclick = () => room.backToLobby();
 $('#settingsForm').onchange = () => {
   const f = $('#settingsForm');
-  room.setSettings({ mode: f.mode.value, ...Object.fromEntries(['startChips', 'smallBlind', 'bigBlind', 'blindEvery', 'thinkSeconds', 'betSeconds', 'rebuys', 'rebuyRounds'].map((k) => [k, f[k].value])) });
-  setTimeout(() => { for (const k in room.settings) if (k !== 'mode') f[k].value = room.settings[k]; });
+  const nums = ['startChips', 'rebuys', 'rebuyRounds'];
+  room.setSettings({ ante: f.ante.value, questions: f.questions.value, doubleAnte: f.doubleAnte.checked, ...Object.fromEntries(nums.map((k) => [k, f[k].value])) });
+  setTimeout(() => { for (const k of nums) f[k].value = room.settings[k]; });
 };
 $('#settingsForm').onsubmit = (e) => e.preventDefault();
 $('#lobbyPlayers').onclick = (e) => { const id = e.target.closest('[data-kick]')?.dataset.kick; if (id) askKick(id); };
@@ -381,7 +382,6 @@ function customSheet() {
   UI.sheet(`<h2>Eigene Fragen</h2><p>Sie kommen bevorzugt dran. Fair ist es, wenn jemand sie schreibt, der nicht mitspielt, denn du kennst die Lösung.</p>
     <form class="stackv"><label class="field">Frage<input name="q" maxlength="160" required></label>
     <div class="grid2" style="margin:0"><label class="field">Lösung (Zahl)<input name="a" inputmode="decimal" required></label><label class="field">Einheit<input name="u" maxlength="16" placeholder="z. B. m, Jahr"></label></div><p class="seen"></p>
-    <label class="field">Hinweis 1 (freiwillig)<input name="h1" maxlength="120"></label><label class="field">Hinweis 2 (freiwillig)<input name="h2" maxlength="120"></label>
     <button class="btn gold">Frage hinzufügen</button></form><ul class="plist"></ul>`, (b) => {
     const f = $('form', b);
     const list = () => { $('.plist', b).innerHTML = room.custom.map((q, i) => `<li><span>${esc(q.text)} (${esc(formatValue(q.answer, q.unit))})</span><button type="button" class="btn" data-i="${i}">Löschen</button></li>`).join(''); };
@@ -392,7 +392,7 @@ function customSheet() {
       const answer = parseGerman(f.a.value); const text = f.q.value.trim();
       if (answer === null) { UI.toast('Die Lösung muss eine Zahl sein.', true); return; }
       if (room.custom.some((q) => q.text === text)) { UI.toast('Diese Frage gibt es schon.', true); return; }
-      room.addQuestion({ text, answer, unit: f.u.value.trim() || 'Punkte', category: 'Eigene Frage', hints: [f.h1.value.trim() || 'Zu dieser Frage gibt es keinen Hinweis.', f.h2.value.trim() || 'Zu dieser Frage gibt es keinen weiteren Hinweis.'], explanation: '' });
+      room.addQuestion({ text, answer, unit: f.u.value.trim() || 'Punkte', category: 'Eigene Frage', explanation: '' });
       keep(); f.reset(); $('.seen', b).textContent = ''; list(); f.q.focus();
     };
     $('.plist', b).onclick = (e) => { const i = e.target.dataset.i; if (i !== undefined) { room.removeQuestion(Number(i)); keep(); list(); } };

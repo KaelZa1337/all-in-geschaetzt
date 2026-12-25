@@ -1,13 +1,13 @@
 // Der Raum auf dem Gerät des Hosts: Mitglieder, Ablauf, Zeit, Speichern.
 // Kennt weder PeerJS noch DOM. Verbindungen sind Objekte mit send(obj) und close().
-import * as E from './engine.js?v=4';
-import { revealPlan } from './timing.js?v=4';
+import * as E from './engine.js?v=6';
+import { GUESS_TIME, BOSS_TIME, CALL_TIME, REVEAL_TIME } from './timing.js?v=6';
 
 export const MAX_PLAYERS = 10;
 export const AVATARS = ['🦊', '🐙', '🦁', '🐼', '🦉', '🐸', '🦄', '🐯', '🐧', '🦈', '🐨', '🦖', '🐝', '🦩', '🐺', '🤖', '👽', '🤠', '👑', '🎩'];
 
 const FREEZE_GAP = 3000; // Sprung in der Uhr = Tab war weg, Timer standen
-const OFFLINE_GRACE = 25000;
+const OFFLINE_GRACE = 6000; // so lange darf ein Neuladen dauern, dann wird nicht mehr gewartet
 const HOLD = 35000; // Zeit, in der sich nach einem Ausfall alle wiederfinden
 const REBUY_WAIT = 15000;
 
@@ -37,7 +37,7 @@ export class Room {
   // ---------- Speichern ----------
   snapshot() {
     const { code, custom, settings, nextId, banned, game, used, paused, remaining, total, key } = this;
-    return { v: 2, code, custom, settings, nextId, banned, game, used, paused, remaining, total, key,
+    return { v: 3, code, custom, settings, nextId, banned, game, used, paused, remaining, total, key,
       members: this.members.map(({ id, token, name, avatar, isHost, connected }) => ({ id, token, name, avatar, isHost, connected })) };
   }
 
@@ -58,13 +58,10 @@ export class Room {
   backup() {
     const s = JSON.parse(JSON.stringify(this.snapshot()));
     if (s.game) {
-      const open = s.game.phase === 'guess' || s.game.phase === 'bet';
-      if (open) {
-        E.voidHand(s.game);
-        s.game.question = null; s.game.result = null;
-        for (const p of s.game.players) p.guess = null;
-      }
-      s.redo = open;
+      const open = E.isOpen(s.game);
+      if (open) E.voidHand(s.game);
+      s.redo = s.game.phase === 'idle';
+      if (s.redo) { s.game.question = null; s.game.result = null; }
     }
     s.custom = [];
     return s;
@@ -91,7 +88,12 @@ export class Room {
     if (m) {
       this.members = this.members.filter((x) => x !== m);
       if (this.game) (this.game.names ||= {})[m.id] = { name: m.name, avatar: m.avatar };
-      if (this.running()) E.removePlayer(this.game, m.id);
+      if (this.running()) {
+        // Die laufende Frage wird abgebrochen, alle Einsätze gehen zurück.
+        E.voidHand(this.game);
+        E.removePlayer(this.game, m.id);
+        if (!E.enoughPlayers(this.game)) E.endByChips(this.game);
+      }
     }
     return this.backup();
   }
@@ -100,6 +102,7 @@ export class Room {
   receive(conn, msg) {
     if (!msg || typeof msg !== 'object') return;
     if (msg.t === 'join') return this.join(conn, msg);
+    this.syncOnline();
     const m = this.memberOf(conn);
     if (!m) return;
     if (msg.t === 'leave') return this.remove(m.id, 'left');
@@ -144,6 +147,11 @@ export class Room {
     this.checkClaim();
     if (!this.claim) this.release();
     this.changed();
+  }
+
+  /** Den Regeln mitteilen, wer verbunden ist: Wer offline ist, wird nicht Boss. */
+  syncOnline() {
+    for (const p of this.game?.players || []) E.setOffline(this.game, p.id, !this.members.find((m) => m.id === p.id)?.connected);
   }
 
   online() { return this.members.filter((m) => m.connected).length; }
@@ -234,7 +242,7 @@ export class Room {
     if (ids.length < 2) return { ok: false, error: 'Es braucht mindestens 2 Spieler.' };
     if (!this.questions.length && !this.custom.length) return { ok: false, error: 'Die Fragen konnten nicht geladen werden. Bitte Seite neu laden.' };
     // Wer in der Lobby offline ist, spielt nicht mit und kann später zuschauen.
-    this.game = E.createGame({ playerIds: ids, settings: this.settings, dealerIndex: Math.floor(this.rng() * ids.length) });
+    this.game = E.createGame({ playerIds: ids, settings: this.settings, bossIndex: Math.floor(this.rng() * ids.length) });
     this.used = [];
     this.paused = false; this.hold = 0; this.base = this.online();
     this.nextHand();
@@ -277,7 +285,7 @@ export class Room {
     return true;
   }
 
-  /** Aufdeck-Show beenden und nächste Runde starten. */
+  /** Aufdeck-Show beenden und nächste Frage starten. */
   next() {
     if (this.game?.phase !== 'reveal' || this.paused) return;
     this.advanceReveal();
@@ -298,7 +306,7 @@ export class Room {
     this.members = this.members.filter((x) => x !== m);
     if (this.game) {
       (this.game.names ||= {})[id] = { name: m.name, avatar: m.avatar };
-      if (this.running()) { E.removePlayer(this.game, id); if (this.game.phase === 'idle') this.nextHand(true); }
+      if (this.running()) { this.syncOnline(); E.removePlayer(this.game, id); if (this.game.phase === 'idle') this.nextHand(true); }
     }
     for (const [conn, cid] of this.conns) {
       if (cid === id) { this.conns.delete(conn); conn.send({ t: 'denied', reason }); }
@@ -333,10 +341,11 @@ export class Room {
       return;
     }
     this.remaining -= dt;
+    this.syncOnline();
     const g = this.game;
     if (this.remaining <= 0 || this.onlyWaitingForOffline()) {
       if (g.phase === 'guess') E.closeGuessing(g);
-      else if (g.phase === 'bet') E.timeoutAct(g);
+      else if (g.phase === 'boss' || g.phase === 'call') E.timeoutAct(g);
       else if (g.phase === 'reveal') this.advanceReveal();
       this.changed();
     }
@@ -348,20 +357,18 @@ export class Room {
       const m = this.members.find((x) => x.id === id);
       return !m || (!m.connected && this.now() - m.offlineSince > OFFLINE_GRACE);
     };
-    if (g.phase === 'bet') return gone(g.players[g.turn].id);
-    if (g.phase !== 'guess') return false;
-    const pending = g.players.filter((p) => p.inHand && !p.folded && p.guess === null);
-    const all = g.players.filter((p) => p.inHand && !p.folded);
-    return pending.length < all.length && pending.every((p) => gone(p.id));
+    const waiting = E.waitingFor(g);
+    if (!waiting.length || !waiting.every(gone)) return false;
+    // Solange noch niemand geschätzt hat, läuft die volle Zeit.
+    return g.phase !== 'guess' || g.players.some((p) => p.guess !== null);
   }
 
   changed() {
     const g = this.game;
-    const key = g ? `${g.phase}:${g.hand}:${g.phase === 'bet' ? g.turnSeq : ''}${g.rebuyWait ? 'w' : ''}` : '';
+    const key = g ? `${g.phase}:${g.hand}${g.rebuyWait ? 'w' : ''}` : '';
     if (key !== this.key) {
       this.key = key;
-      const think = this.settings.thinkSeconds * 1000;
-      this.total = !g ? 0 : g.phase === 'guess' ? think + 1500 : g.phase === 'bet' ? this.settings.betSeconds * 1000 : g.rebuyWait ? REBUY_WAIT : g.phase === 'reveal' ? revealPlan(g.result).total : 0;
+      this.total = !g ? 0 : g.rebuyWait ? REBUY_WAIT : { guess: GUESS_TIME, boss: BOSS_TIME, call: CALL_TIME, reveal: REVEAL_TIME }[g.phase] || 0;
       this.remaining = this.total;
     }
     this.onSave(this);

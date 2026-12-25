@@ -12,7 +12,7 @@ const PORT = Number(process.env.PORT || 8123);
 const base = process.env.BASE || `http://127.0.0.1:${PORT}/all-in-geschaetzt/?peerport=${PORT + 1000}&mqttport=9`;
 http.createServer((q, r) => { try { let p = decodeURIComponent(q.url.split('?')[0]).replace('/all-in-geschaetzt/', ''); if (!p) p = 'index.html'; const b = readFileSync(join(root, p)); r.writeHead(200, { 'content-type': types[extname(p)] || 'text/plain' }); r.end(b); } catch { r.writeHead(404); r.end(); } }).listen(PORT, '127.0.0.1');
 PeerServer({ port: PORT + 1000, host: '127.0.0.1', path: '/' });
-const N = Number(process.env.N || 3); const MODE = process.env.MODE || 'schnell';
+const N = Number(process.env.N || 3); const LEN = process.env.LEN || '10';
 const size = { width: Number(process.env.W || 390), height: Number(process.env.H || 664) };
 const browser = await chromium.launch(); const pages = []; const errors = [];
 const NAMES = ['Mia', 'Jonas', 'Ayşe', 'Maximilian der', 'Tom', 'Lena', 'Kai', 'Zoé', 'Bernd', 'Finn'];
@@ -35,7 +35,7 @@ const wrong = await open('x', base + '&raum=ZZZZ'); await wrong.fill('#nameInput
 await wrong.getByText('Raum nicht gefunden').waitFor({ timeout: 35000 }); await shot(wrong, '03-falscher-code'); await wrong.context().close(); errors.length = 0;
 for (let i = 1; i < N; i++) { const p = await open(i, base + '&raum=' + code); await p.fill('#nameInput', NAMES[i]); await p.click('#joinBtn'); await p.waitForSelector('#lobby:not([hidden])', { timeout: 20000 }); pages.push(p); }
 await host.waitForFunction((n) => document.querySelectorAll('#lobbyPlayers li').length === n, N);
-if (MODE === 'klassisch') await host.click('text=Klassisch');
+await host.check(`[name=questions][value="${LEN}"]`, { force: true }); if (process.env.ANTE) await host.check(`[name=ante][value="${process.env.ANTE}"]`, { force: true }); if (process.env.DOUBLE) await host.check('[name=doubleAnte]');
 await host.fill('[name=rebuys]', '0'); await host.locator('[name=rebuys]').blur();
 if (process.env.CHIPS) { await host.fill('[name=startChips]', process.env.CHIPS); await host.locator('[name=startChips]').blur(); }
 await host.screenshot({ path: join(shots, '04-lobby.png'), fullPage: true }); await shot(pages[1], '05-lobby-gast');
@@ -49,8 +49,8 @@ if (process.env.EXTRA) {
   const late = await open('spät', base + '&raum=' + code); await late.fill('#nameInput', 'Spätkommer'); await late.click('#joinBtn'); await late.waitForSelector('#game:not([hidden])', { timeout: 20000 }); log('Zuschauer:', await late.textContent('#controls'));
   await host.click('#menuBtn'); await host.locator('[data-k]').last().click(); await host.click('.sheetbox .coral'); await late.getByText('Du wurdest entfernt').waitFor({ timeout: 5000 }); log('Entfernen ok'); await late.context().close();
 }
-let did = {}; const once = async (k, fn) => { if (!did[k]) { did[k] = 1; await fn(); } };
-const st = (p) => p.evaluate(() => ({ end: !document.querySelector('#end').hidden, veil: !document.querySelector('#veil').hidden, guess: !!document.querySelector('#guessInput'), bet: !!document.querySelector('[data-a=fold]'), reveal: !document.querySelector('#reveal').hidden, done: !!document.querySelector('.sol.done'), round: document.querySelector('#tRound').textContent }));
+let acts = 0; let did = {}; const once = async (k, fn) => { if (!did[k]) { did[k] = 1; await fn(); } };
+const st = (p) => p.evaluate(() => ({ end: !document.querySelector('#end').hidden, veil: !document.querySelector('#veil').hidden, guess: !!document.querySelector('#guessInput'), bet: !!document.querySelector('#controls [data-a]'), reveal: !document.querySelector('#reveal').hidden, done: !!document.querySelector('.sol.done'), round: document.querySelector('#tRound').textContent }));
 const deadline = Date.now() + Number(process.env.MAXMS || 420000); let last = '';
 while (Date.now() < deadline) {
   const s = await st(host); if (s.end) break;
@@ -60,26 +60,24 @@ while (Date.now() < deadline) {
     const x = await st(p); if (x.veil) continue;
     try {
       if (x.guess) {
-        if (i === 0) { await wait(1300); await once('g', async () => { await p.click('[data-k="1"]'); await p.click('[data-k="000"]'); await wait(200); await noScroll(p, 'Schätzen'); await shot(p, '06-schaetzen'); await p.click('[data-k=C]'); }); }
+        if (i === 0) { await once('g', async () => { await wait(1300); await p.click('[data-k="1"]'); await p.click('[data-k="000"]'); await wait(200); await noScroll(p, 'Schätzen'); await shot(p, '06-schaetzen'); await p.click('[data-k=C]'); }); }
         for (const ch of String(1 + Math.floor(Math.random() * 3000))) await p.click(`[data-k="${ch}"]`, { timeout: 1500 });
         await p.click('.gin .btn', { timeout: 1500 });
         if (i === 1) await once('reloadP', async () => { await wait(500); const before = await p.textContent('#sGuess'); const ch = await p.textContent('#sChips'); await p.reload(); await p.waitForSelector('#game:not([hidden])', { timeout: 25000 }); await wait(500); const a = await p.textContent('#sGuess'); const c2 = await p.textContent('#sChips'); log('Spieler neu geladen:', before, '->', a, ch, '->', c2); if (a !== before || c2 !== ch) errors.push('Reload Spieler verliert Daten'); });
       } else if (x.bet) {
-        await wait(650); await noScroll(p, 'Setzen');
-        await once('b', async () => { await shot(p, '07-setzen'); if (await p.$('[data-q]')) { await p.click('.quick .ai'); await shot(p, '08-allin-gewaehlt'); await p.click('.quick button'); } });
-        if (last === 'Runde 2') await once('reloadH', async () => { const b4 = await host.textContent('#sPot'); await host.reload(); const v = pages.find((q) => q !== host); await v.getByText('Warte auf Host').waitFor({ timeout: 15000 }).then(() => shot(v, '09-warte-auf-host')).catch(() => log('(Host war schneller zurück als die Meldung)')); await host.waitForSelector('#game:not([hidden])', { timeout: 40000 }); await host.waitForFunction(() => document.querySelector('#veil').hidden, null, { timeout: 30000 }); log('Host neu geladen, Pot', b4, '->', await host.textContent('#sPot')); if (b4 !== await host.textContent('#sPot')) errors.push('Host verliert Stand'); for (const q of pages) await q.waitForFunction(() => document.querySelector('#veil').hidden, null, { timeout: 30000 }); });
-        const can = await p.$('[data-q]'); const r = process.env.CALM ? 0.7 : Math.random(); if (await host.$$eval('.front .hints li', (l) => l.length) === 2) await once('hints', async () => { await wait(700); await noScroll(p, 'Hinweise'); await shot(p, '15-hinweise'); });
-        if (can && r < 0.3) { await p.click('.quick .ai', { timeout: 1500 }); await p.click('[data-a=raise]', { timeout: 1500 }); await wait(500); await once('splash', () => shot(host, '10-allin')); }
-        else if (can && r < 0.5) { await p.click('.quick button:nth-child(2)', { timeout: 1500 }); await p.click('[data-a=raise]', { timeout: 1500 }); }
-        else if (r < 0.6 && await p.$('[data-a=call]')) await p.click('[data-a=fold]', { timeout: 1500 });
-        else await p.click('.acts .btn:nth-child(2)', { timeout: 1500 });
-        await wait(250); if (N > 3) await once('table', () => shot(host, '11-tisch'));
+        const boss = !!await p.$('[data-a=check]');
+        await once(boss ? 'boss' : 'call', async () => { if (boss) { await shot(p, '07-boss-start'); await shot(pages[(i + 1) % N], '08-boss-andere'); } await wait(1700); await noScroll(p, boss ? 'Boss' : 'Antwort'); await shot(p, boss ? '09-boss' : '10-antwort'); if (!boss) await shot(host, '11-tisch'); });
+        if (last.startsWith('Frage 2/') || last === 'Frage 2') await once('reloadH', async () => { const b4 = await host.textContent('#sPot'); await host.reload(); const v = pages.find((q) => q !== host); await v.getByText('Warte auf Host').waitFor({ timeout: 15000 }).catch(() => log('(Host war schneller zurück als die Meldung)')); await host.waitForSelector('#game:not([hidden])', { timeout: 40000 }); for (const q of pages) await q.waitForFunction(() => document.querySelector('#veil').hidden, null, { timeout: 40000 }); log('Host neu geladen, Pot', b4, '->', await host.textContent('#sPot')); if (b4 !== await host.textContent('#sPot')) errors.push('Host verliert Stand'); });
+        const ok = await p.$$('.raises .btn:not(:disabled)'); const x2 = Math.random();
+        if (boss && ok.length && x2 < 0.75) await ok[Math.floor(Math.random() * ok.length)].click({ timeout: 1500 });
+        else await p.click(boss ? '[data-a=check]' : x2 < 0.6 ? '[data-a=call]' : '[data-a=fold]', { timeout: 1500 });
+        acts++;
       }
     } catch (e) { if (!/Timeout/.test(e.message)) throw e; }
   }
-  if (s.done) { await wait(700); const fold = /gepasst\./.test(await host.textContent('#controls')); await once(fold ? 'fold' : 'show', async () => { await noScroll(host, 'Aufdecken'); await shot(host, fold ? '13-kampflos' : '12-aufgedeckt'); }); await host.click('#controls .btn', { timeout: 1500 }).catch(() => {}); }
+  if (s.done) { if (!did.show || !did.fold) await wait(700); const fold = /Alle anderen haben gepasst/.test(await host.textContent('#controls')); await once(fold ? 'fold' : 'show', async () => { await noScroll(host, 'Aufdecken'); await shot(host, fold ? '13-kampflos' : '12-aufgedeckt'); }); await host.click('[data-next]', { timeout: 1500 }).catch(() => {}); }
   await wait(200);
 }
-const ended = (await st(host)).end; log('Partie zu Ende:', ended); if (!ended && !process.env.PARTIAL) errors.push('Partie nicht beendet');
+const ended = (await st(host)).end; log('Partie zu Ende:', ended); if (!ended && !process.env.PARTIAL) errors.push('Partie nicht beendet'); log('Entscheidungen', acts);
 if (ended) { await wait(1500); await host.screenshot({ path: join(shots, '14-ende.png'), fullPage: true }); log((await host.textContent('#stats')).slice(0, 300)); await host.click('#againBtn'); await pages[1].waitForSelector('#lobby:not([hidden])'); await host.click('#startBtn'); await wait(900); await pages[1].waitForSelector('#guessInput'); log('Nochmal spielen klappt'); }
 log(errors.length ? 'FEHLER:\n' + errors.join('\n') : 'Keine Fehler'); await browser.close(); process.exit(errors.length ? 1 : 0);
