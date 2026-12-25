@@ -1,9 +1,9 @@
 // Verbindet Oberfläche, Netzwerk und (beim Host) den Raum mit den Spielregeln.
-import { Room } from './room.js?v=6';
-import { HostNet, ClientNet, newCode, nextCode, newToken, fingerprint, normalizeCode, supported } from './net.js?v=6';
-import * as UI from './ui.js?v=6';
-import { unlock, play } from './sound.js?v=6';
-import { parseGerman, formatValue } from './numbers.js?v=6';
+import { Room } from './room.js?v=7';
+import { HostNet, ClientNet, newCode, nextCode, newToken, fingerprint, normalizeCode, supported } from './net.js?v=7';
+import * as UI from './ui.js?v=7';
+import { unlock, play } from './sound.js?v=7';
+import { parseGerman, formatValue } from './numbers.js?v=7';
 import qrcode from '../vendor/qrcode.mjs';
 
 const { $, esc } = UI;
@@ -144,7 +144,7 @@ function tick() {
 }
 function save(me) {
   store.set(HOST, { at: Date.now(), token: me.token, name: me.name, avatar: me.avatar, room: room.snapshot() });
-  store.set(SEEN, room.seen.slice(-400));
+  store.set(SEEN, room.seen.slice(-2000));
 }
 
 /** Nachrichten des eigenen Raums an die eigene Oberfläche. */

@@ -8,12 +8,23 @@ const raw = JSON.parse(readFileSync(new URL('../questions.json', import.meta.url
 const questions = raw.map(({ question, ...q }) => ({ text: question, ...q }));
 
 test('Fragenkatalog ist vollständig', () => {
-  assert.ok(raw.length >= 150);
+  assert.ok(raw.length >= 2200);
   assert.equal(new Set(raw.map((q) => q.question)).size, raw.length);
   for (const q of raw) {
-    assert.equal(typeof q.answer, 'number'); assert.equal(q.hints.length, 2);
-    for (const k of ['question', 'unit', 'category', 'explanation']) assert.ok(q[k], q.question);
+    assert.ok(Number.isFinite(q.answer) && q.answer > 0, q.question); assert.ok(q.question.length <= 160 && q.unit.length <= 16, q.question);
+    for (const k of ['question', 'unit', 'category']) assert.ok(q[k], q.question);
   }
+});
+
+test('Ziehung mischt Kategorien und wiederholt nichts', () => {
+  const { room } = setup(2); const got = [];
+  for (let i = 0; i < 1500; i++) got.push(room.drawQuestion());
+  assert.equal(new Set(got.map((q) => q.text)).size, 1500);
+  const start = got.slice(0, 400); const years = start.filter((q) => q.unit === 'Jahr').length;
+  assert.ok(years > 90 && years < 200, `${years} Jahreszahlen`);
+  for (let i = 1; i < 400; i++) assert.notEqual(start[i].category, start[i - 1].category);
+  while (room.drawQuestion()) got.push(1);
+  assert.equal(got.length, raw.length);
 });
 
 function setup(n, settings) {

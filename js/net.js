@@ -1,5 +1,5 @@
 // Netzwerk über PeerJS (WebRTC). Kennt keine Spielregeln, reicht nur Nachrichten weiter.
-import { RelayHost, RelayClient } from './relay.js?v=6';
+import { RelayHost, RelayClient } from './relay.js?v=7';
 
 const PREFIX = 'allin-geschaetzt-v1-';
 const PING = 2500;

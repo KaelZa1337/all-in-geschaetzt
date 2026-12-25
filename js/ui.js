@@ -1,9 +1,9 @@
 // Oberfläche: zeichnet die Sicht (view), die der Host schickt. Kennt keine Geheimnisse und keine Regeln.
-import { parseGerman, formatValue, formatNumber, formatChips } from './numbers.js?v=6';
-import { revealPlan } from './timing.js?v=6';
-import { AVATARS } from './room.js?v=6';
-import { play, vibrate, isMuted, setMuted } from './sound.js?v=6';
-import { confetti, flyChips } from './fx.js?v=6';
+import { parseGerman, formatValue, formatNumber, formatChips } from './numbers.js?v=7';
+import { revealPlan } from './timing.js?v=7';
+import { AVATARS } from './room.js?v=7';
+import { play, vibrate, isMuted, setMuted } from './sound.js?v=7';
+import { confetti, flyChips } from './fx.js?v=7';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

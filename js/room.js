@@ -1,7 +1,7 @@
 // Der Raum auf dem Gerät des Hosts: Mitglieder, Ablauf, Zeit, Speichern.
 // Kennt weder PeerJS noch DOM. Verbindungen sind Objekte mit send(obj) und close().
-import * as E from './engine.js?v=6';
-import { GUESS_TIME, BOSS_TIME, CALL_TIME, REVEAL_TIME } from './timing.js?v=6';
+import * as E from './engine.js?v=7';
+import { GUESS_TIME, BOSS_TIME, CALL_TIME, REVEAL_TIME } from './timing.js?v=7';
 
 export const MAX_PLAYERS = 10;
 export const AVATARS = ['🦊', '🐙', '🦁', '🐼', '🦉', '🐸', '🦄', '🐯', '🐧', '🦈', '🐨', '🦖', '🐝', '🦩', '🐺', '🤖', '👽', '🤠', '👑', '🎩'];
@@ -269,10 +269,23 @@ export class Room {
     if (fresh.length) pool = fresh;
     if (own.length && (!pool.length || this.rng() < 0.4)) pool = own;
     if (!pool.length) return null;
+    if (pool !== own) pool = this.mixed(pool);
     const q = pool[Math.floor(this.rng() * pool.length)];
+    this.lastCategory = q.category;
     this.used.push(qid(q.text));
     this.seen.push(qid(q.text));
     return q;
+  }
+
+  /** Erst Art und Kategorie auslosen, damit große Kategorien und Jahreszahlen nicht überwiegen. */
+  mixed(pool) {
+    const some = (list) => (list.length ? list : pool);
+    const year = this.rng() < 0.35;
+    pool = some(pool.filter((q) => (q.unit === 'Jahr') === year));
+    pool = some(pool.filter((q) => q.category !== this.lastCategory));
+    const cats = [...new Set(pool.map((q) => q.category))];
+    const cat = cats[Math.floor(this.rng() * cats.length)];
+    return pool.filter((q) => q.category === cat);
   }
 
   setPaused(on) { if (this.running()) { this.paused = !!on; this.changed(); } }
