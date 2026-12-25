@@ -2,7 +2,7 @@
 export const GUESS_TIME = 20000;
 export const BOSS_TIME = 10000;
 export const CALL_TIME = 8000;
-export const REVEAL_TIME = 8000;
+export const REVEAL_TIME = 15000;
 
 /** Aufdeck-Show: erst die Schätzungen nacheinander, dann Trommelwirbel, dann die Lösung. */
 export function revealPlan(result) {

@@ -41,7 +41,7 @@ try {
     const first = await Promise.any(ps.map((p) => p.waitForSelector('[data-a=check]').then(() => p))); const s = Date.now();
     await first.waitForSelector('#game.urgent', { timeout: 9000 }); if (process.env.SHOTS) await first.screenshot({ path: join(process.env.SHOTS, 'urgent.png') });
     await h.waitForSelector('#reveal:not([hidden])', { timeout: 9000 }); const t1 = (Date.now() - s) / 1000; ok(t1 > 9 && t1 < 11, `Boss-Zeit ${t1.toFixed(1)} s, keine Erhöhung`);
-    const s2 = Date.now(); await h.waitForSelector('#guessInput', { timeout: 10000 }); const t2 = (Date.now() - s2) / 1000; ok(t2 > 7 && t2 < 9, `Auflösung ${t2.toFixed(1)} s, dann automatisch weiter`);
+    const s2 = Date.now(); await h.waitForSelector('#guessInput', { timeout: 17000 }); const t2 = (Date.now() - s2) / 1000; ok(t2 > 14 && t2 < 16, `Auflösung ${t2.toFixed(1)} s, dann automatisch weiter`);
     const s3 = Date.now(); await Promise.all(ps.map((p, i) => guess(p, 5 + i))); const boss = await Promise.any(ps.map((p) => p.waitForSelector('[data-a=check]').then(() => p))); ok(Date.now() - s3 < 2500, 'alle geschätzt: sofort weiter'); ok(boss !== first, 'Boss hat gewechselt');
     await boss.click('[data-n="100"]'); const s4 = Date.now(); await h.waitForSelector('#reveal:not([hidden])', { timeout: 10000 }); const t4 = (Date.now() - s4) / 1000; ok(t4 > 7 && t4 < 9, `Antwortzeit ${t4.toFixed(1)} s, dann gepasst`);
     await boss.getByText('Alle anderen haben gepasst').waitFor({ timeout: 3000 }); ok(true, 'Boss gewinnt kampflos');

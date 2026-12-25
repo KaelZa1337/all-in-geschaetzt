@@ -64,7 +64,7 @@ for (const n of [2, 5, 10]) for (const questions of [15, 0]) test(`Ganze Partie 
   }
   assert.equal(new Set(room.used).size, room.used.length);
   if (questions) assert.ok(room.game.round <= questions);
-  assert.ok((clock.t - start) / room.game.round <= 9000, 'ohne Bedenkzeit höchstens 8 s je Frage (plus Takt)');
+  assert.ok((clock.t - start) / room.game.round <= 16000, 'ohne Bedenkzeit höchstens 15 s je Frage (plus Takt)');
 });
 
 test('Wiederkommen, Speichern, Uhr steht bei Host-Pause', () => {
@@ -121,11 +121,11 @@ test('Kaputte Nachrichten richten nichts an', () => {
   assert.equal(room.game.phase, 'guess'); assert.equal(room.game.players[1].guess, null);
 });
 
-test('Boss hat 10 Sekunden, die anderen 8, Auflösung 8', () => {
+test('Boss hat 10 Sekunden, die anderen 8, Auflösung 15', () => {
   const { room, conns, run } = setup(3); room.start(); const g = room.game;
   const guess = () => { const h = g.hand; for (const c of conns) room.receive(c, { t: 'guess', hand: h, value: 5 + conns.indexOf(c) }); };
   guess(); run(9750); assert.equal(g.phase, 'boss'); run(250); assert.equal(g.phase, 'reveal'); assert.equal(g.raise, 0);
-  run(7750); assert.equal(g.phase, 'reveal'); run(250); assert.equal(g.phase, 'guess'); assert.equal(g.round, 2);
+  run(14750); assert.equal(g.phase, 'reveal'); run(250); assert.equal(g.phase, 'guess'); assert.equal(g.round, 2);
   guess(); room.receive(conns.find((c) => c.view.game.legal), { t: 'act', turnSeq: g.turnSeq, type: 'raise', amount: 100 });
   run(7750); assert.equal(g.phase, 'call'); run(250); assert.equal(g.phase, 'reveal'); assert.equal(g.result.kind, 'fold');
 });

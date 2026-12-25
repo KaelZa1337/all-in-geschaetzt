@@ -218,8 +218,8 @@ test('Deutsche Zahleneingabe', () => {
 });
 
 test('Auflösung dauert höchstens 8 Sekunden, die Lösung steht mindestens 4 davon', () => {
-  for (let n = 2; n <= 10; n++) { const p = revealPlan({ kind: 'showdown', order: ids(n) }); assert.ok(p.total <= 8000 && p.total - p.answerAt >= 4000); }
-  assert.ok(revealPlan({ kind: 'fold' }).total <= 8000);
+  for (let n = 2; n <= 10; n++) { const p = revealPlan({ kind: 'showdown', order: ids(n) }); assert.ok(p.total <= 15000 && p.total - p.answerAt >= 4000); }
+  assert.ok(revealPlan({ kind: 'fold' }).total <= 15000);
 });
 
 test('Rebuy: neues Startkapital, Chipsumme, Limit, nicht nach der letzten Frage', () => {
